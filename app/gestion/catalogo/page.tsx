@@ -11,6 +11,7 @@ import {
   IceCream,
   Search,
   X,
+  Trash2,
 } from "lucide-react";
 
 interface Producto {
@@ -23,7 +24,7 @@ interface Producto {
   activo: boolean;
 }
 
-const CATEGORIAS = ["Sabores", "Conos", "Copas", "Toppings", "Bebidas"];
+const CATEGORIAS = ["Copas", "Sabores", "Conos", "Toppings", "Bebidas", "Cafetería y Sal"];
 
 export default function CatalogoPage() {
   const router = useRouter();
@@ -95,6 +96,64 @@ export default function CatalogoPage() {
     setModalAbierto(true);
   };
 
+  const optimizarImagen = (file: File): Promise<File> => {
+    return new Promise((resolve, reject) => {
+      if (file.type === "image/svg+xml" || file.size <= 1.5 * 1024 * 1024) {
+        resolve(file);
+        return;
+      }
+
+      const img = new Image();
+      const objectUrl = URL.createObjectURL(file);
+
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        const MAX_LADO = 1200;
+        let { width, height } = img;
+
+        if (width > MAX_LADO || height > MAX_LADO) {
+          if (width > height) {
+            height = Math.round((height * MAX_LADO) / width);
+            width = MAX_LADO;
+          } else {
+            width = Math.round((width * MAX_LADO) / height);
+            height = MAX_LADO;
+          }
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(file);
+          return;
+        }
+
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              resolve(file);
+              return;
+            }
+            const nombreBase = file.name.replace(/\.[^/.]+$/, "");
+            resolve(new File([blob], `${nombreBase}.jpg`, { type: "image/jpeg" }));
+          },
+          "image/jpeg",
+          0.85
+        );
+      };
+
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error("No se pudo procesar la imagen seleccionada."));
+      };
+
+      img.src = objectUrl;
+    });
+  };
+
   const manejarSubidaImagen = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -102,8 +161,9 @@ export default function CatalogoPage() {
     setSubiendoImg(true);
     setError("");
     try {
+      const archivoListo = await optimizarImagen(file);
       const formData = new FormData();
-      formData.append("file", file);
+      formData.append("file", archivoListo);
 
       const res = await fetch("/api/upload", {
         method: "POST",
@@ -174,13 +234,45 @@ export default function CatalogoPage() {
     }
   };
 
-  const productosFiltrados = productos.filter((p) => {
-    const coincideCat = filtroCat === "Todas" || p.categoria === filtroCat;
-    const coincideTexto =
-      p.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
-      p.descripcion.toLowerCase().includes(busqueda.toLowerCase());
-    return coincideCat && coincideTexto;
-  });
+  const eliminarProducto = async (prod: Producto) => {
+    if (prod.activo) return;
+    const confirmar = window.confirm(
+      `¿Seguro que deseas eliminar permanentemente "${prod.nombre}" del catálogo?`
+    );
+    if (!confirmar) return;
+
+    setError("");
+    try {
+      const res = await fetch("/api/productos", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: prod.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No se pudo eliminar el producto.");
+
+      setMensaje(`"${prod.nombre}" eliminado del catálogo.`);
+      setTimeout(() => setMensaje(""), 3500);
+      await cargarDatos();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error eliminando producto.");
+    }
+  };
+
+  const totalDesactivados = productos.filter((p) => !p.activo).length;
+
+  const productosFiltrados = productos
+    .filter((p) => {
+      const coincideCat =
+        filtroCat === "Desactivados"
+          ? !p.activo
+          : filtroCat === "Todas" || p.categoria === filtroCat;
+      const coincideTexto =
+        p.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
+        p.descripcion.toLowerCase().includes(busqueda.toLowerCase());
+      return coincideCat && coincideTexto;
+    })
+    .sort((a, b) => Number(b.activo) - Number(a.activo));
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
@@ -201,7 +293,7 @@ export default function CatalogoPage() {
         <button
           type="button"
           onClick={abrirCrear}
-          className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#BB1F34] hover:bg-[#61340E] text-[#FFFFFF] font-bold shadow-md transition-colors cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#BB1F34] hover:bg-[#61340E] text-[#FFFFFF] font-bold shadow-md transition-colors cursor-pointer text-sm"
         >
           <Plus className="w-5 h-5" />
           Nuevo Producto
@@ -223,18 +315,22 @@ export default function CatalogoPage() {
       {/* Filtros y buscador */}
       <div className="flex flex-col md:flex-row gap-3 justify-between">
         <div className="flex flex-wrap gap-2">
-          {["Todas", ...CATEGORIAS].map((cat) => (
+          {["Todas", ...CATEGORIAS, "Desactivados"].map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setFiltroCat(cat)}
               className={`px-4 py-2 rounded-xl text-sm font-bold transition-colors cursor-pointer ${
                 filtroCat === cat
-                  ? "bg-[#61340E] text-[#FBD356]"
+                  ? cat === "Desactivados"
+                    ? "bg-[#BB1F34] text-[#FFFFFF]"
+                    : "bg-[#61340E] text-[#FBD356]"
+                  : cat === "Desactivados"
+                  ? "bg-[#BB1F34]/10 text-[#BB1F34] border border-[#BB1F34]/40 hover:bg-[#BB1F34]/20"
                   : "bg-[#FFFFFF] text-[#61340E] border border-[#D9C090] hover:bg-[#D9C090]/40"
               }`}
             >
-              {cat}
+              {cat === "Desactivados" ? `Desactivados (${totalDesactivados})` : cat}
             </button>
           ))}
         </div>
@@ -303,7 +399,7 @@ export default function CatalogoPage() {
                 </div>
               </div>
 
-              <div className="px-5 pb-5 pt-2 flex items-center gap-2 border-t border-[#D9C090]/40">
+              <div className="px-5 pb-5 pt-2 flex flex-wrap items-center gap-2 border-t border-[#D9C090]/40">
                 <button
                   type="button"
                   onClick={() => abrirEditar(prod)}
@@ -331,6 +427,17 @@ export default function CatalogoPage() {
                     </>
                   )}
                 </button>
+                {!prod.activo && (
+                  <button
+                    type="button"
+                    onClick={() => eliminarProducto(prod)}
+                    className="inline-flex items-center justify-center gap-1 py-2 px-3 rounded-xl bg-[#BB1F34] hover:bg-[#61340E] text-[#FFFFFF] text-xs font-bold transition-colors cursor-pointer"
+                    title="Eliminar producto desactivado"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Eliminar
+                  </button>
+                )}
               </div>
             </div>
           ))}

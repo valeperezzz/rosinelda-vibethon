@@ -1,9 +1,10 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { obtenerSesionActual } from "@/lib/auth";
 import { IceCream, ShoppingCart, Package, FileText, Tag, ArrowRight } from "lucide-react";
 
-export default async function GestionInicioPage() {
+async function ContenidoInicioGestion() {
   const sesion = await obtenerSesionActual();
   if (!sesion) redirect("/login");
   if (sesion.rol === "cajero") redirect("/gestion/pos");
@@ -86,5 +87,19 @@ export default async function GestionInicioPage() {
         })}
       </div>
     </div>
+  );
+}
+
+export default function GestionInicioPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-5xl mx-auto p-8 text-center text-[#875C38] font-semibold">
+          Cargando accesos del panel...
+        </div>
+      }
+    >
+      <ContenidoInicioGestion />
+    </Suspense>
   );
 }

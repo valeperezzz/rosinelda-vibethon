@@ -31,11 +31,12 @@ export async function POST(request: Request) {
 
     const nombreLimpio = archivo.name.replace(/[^a-zA-Z0-9._-]/g, "_");
     const blob = await put(`rosinelda/productos/${Date.now()}-${nombreLimpio}`, archivo, {
-      access: "public",
+      access: "private",
       addRandomSuffix: true,
     });
 
-    return NextResponse.json({ ok: true, url: blob.url });
+    const urlSegura = `/api/imagen?url=${encodeURIComponent(blob.url)}`;
+    return NextResponse.json({ ok: true, url: urlSegura });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Error subiendo imagen a Vercel Blob." },
