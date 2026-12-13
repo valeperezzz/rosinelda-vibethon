@@ -1,17 +1,27 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   IceCream,
+  Sparkles,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
   MapPin,
   Clock,
-  Sparkles,
-  Search,
-  Lock,
+  Volume2,
+  VolumeX,
+  Check,
+  Ticket,
+  Copy,
   Award,
+  Leaf,
   Heart,
-  Phone,
+  Tag,
+  Calendar,
+  ExternalLink,
+  LogIn,
 } from "lucide-react";
 
 interface ProductoPublico {
@@ -33,372 +43,1098 @@ interface PromocionPublica {
   activa: boolean;
 }
 
-export default function SitioPublicoRosineldaPage() {
+interface TicketGenerado {
+  id: number;
+  codigo: string;
+  cliente_nombre: string;
+  base_nombre: string;
+  sabores: string[];
+  toppings: string[];
+  descripcion_completa: string;
+  total_centavos: number;
+  creado_en: string;
+}
+
+const BASES_HELADO = [
+  {
+    id: "cono",
+    nombre: "Cono Artesanal",
+    detalle: "Galleta crujiente • 1 bolita",
+    bolitas: 1,
+    precioCentavos: 150,
+  },
+  {
+    id: "vaso",
+    nombre: "Vaso Clásico",
+    detalle: "Ideal para combinar • 2 bolitas",
+    bolitas: 2,
+    precioCentavos: 250,
+  },
+  {
+    id: "tulipan",
+    nombre: "Tulipán Crujiente",
+    detalle: "Canasta de barquillo • 2 bolitas",
+    bolitas: 2,
+    precioCentavos: 275,
+  },
+  {
+    id: "copa",
+    nombre: "Copa Especial Rosinelda",
+    detalle: "Experiencia completa • 3 bolitas",
+    bolitas: 3,
+    precioCentavos: 350,
+  },
+];
+
+const SABORES_PAILA = [
+  { id: "mora", nombre: "Mora Silvestre", nota: "Intenso y refrescante", color: "#BB1F34" },
+  { id: "taxo", nombre: "Taxo Andino", nota: "Aromático y cítrico", color: "#FBD356" },
+  { id: "naranjilla", nombre: "Naranjilla Ibarreña", nota: "Clásico de la tierra", color: "#E88B28" },
+  { id: "guanabana", nombre: "Guanábana Natural", nota: "Cremoso en paila", color: "#7DCBE3" },
+  { id: "fresa", nombre: "Fresa Fresca", nota: "Dulce y natural", color: "#D94A64" },
+  { id: "crema", nombre: "Crema Tradicional", nota: "Receta de 1988", color: "#D9C090" },
+  { id: "chocolate", nombre: "Chocolate Artesanal", nota: "Cacao fino de aroma", color: "#61340E" },
+  { id: "coco", nombre: "Coco Tierno", nota: "Suave y tropical", color: "#875C38" },
+];
+
+const TOPPINGS_EXTRAS = [
+  { id: "chispas", nombre: "Chispas de Chocolate & Maní", precioCentavos: 50 },
+  { id: "fruta", nombre: "Fruta Picada Fresca", precioCentavos: 60 },
+  { id: "crema_batida", nombre: "Crema Batida Artesanal", precioCentavos: 50 },
+  { id: "salsa_mora", nombre: "Salsa de Mora de Paila", precioCentavos: 45 },
+  { id: "barquillo", nombre: "Doble Barquillo Crujiente", precioCentavos: 40 },
+  { id: "leche_condensada", nombre: "Leche Condensada", precioCentavos: 45 },
+];
+
+const GOOGLE_MAPS_URL = "https://maps.app.goo.gl/kfYnfoKdhmZSg8jk8";
+
+const REDES_SOCIALES = [
+  {
+    nombre: "Instagram",
+    usuario: "@larosineldah",
+    href: "https://www.instagram.com/explore/tags/larosinelda/",
+  },
+  {
+    nombre: "Facebook",
+    usuario: "Heladería La Rosinelda",
+    href: "https://www.facebook.com/search/top?q=Heladeria%20La%20Rosineldah%20Ibarra",
+  },
+  {
+    nombre: "TripAdvisor",
+    usuario: "La Rosinelda • Ibarra",
+    href: "https://www.tripadvisor.es/Search?q=La%20Rosineldah%20Ibarra",
+  },
+];
+
+function verificarEstadoAbiertoEcuador(): { abierto: boolean; texto: string } {
+  const ahoraEcuador = new Date(Date.now() - 5 * 60 * 60 * 1000);
+  const hora = ahoraEcuador.getUTCHours();
+  const abierto = hora >= 9 && hora < 19;
+  return abierto
+    ? { abierto: true, texto: "Abierto ahora • Cierra a las 19:00" }
+    : { abierto: false, texto: "Cerrado ahora • Abre hoy/mañana a las 09:00" };
+}
+
+export default function SitioPublicoPage() {
   const [productos, setProductos] = useState<ProductoPublico[]>([]);
   const [promociones, setPromociones] = useState<PromocionPublica[]>([]);
   const [cargando, setCargando] = useState(true);
-  const [categoriaActiva, setCategoriaActiva] = useState("Todas");
-  const [busqueda, setBusqueda] = useState("");
+
+  // Control de audio del video hero
+  const [silenciado, setSilenciado] = useState(true);
+
+  // Estado del Menú Revista
+  const [categoriaRevista, setCategoriaRevista] = useState("Todas");
+  const [indicePliego, setIndicePliego] = useState(0);
+  const [animandoGiro, setAnimandoGiro] = useState<"adelante" | "atras" | null>(null);
+  const [imagenesFallidas, setImagenesFallidas] = useState<Record<number, boolean>>({});
+
+  // Estado de "Construye tu propio helado"
+  const [baseSeleccionadaId, setBaseSeleccionadaId] = useState("vaso");
+  const [saboresElegidos, setSaboresElegidos] = useState<string[]>([
+    "Mora Silvestre",
+    "Naranjilla Ibarreña",
+  ]);
+  const [toppingsElegidos, setToppingsElegidos] = useState<string[]>([
+    "Chispas de Chocolate & Maní",
+  ]);
+  const [nombreClienteHelado, setNombreClienteHelado] = useState("");
+  const [generandoTicket, setGenerandoTicket] = useState(false);
+  const [errorConstructor, setErrorConstructor] = useState("");
+  const [ticketGenerado, setTicketGenerado] = useState<TicketGenerado | null>(null);
+  const [codigoCopiado, setCodigoCopiado] = useState(false);
+
+  const [estadoHorario, setEstadoHorario] = useState<{
+      abierto: boolean;
+      texto: string;
+    } | null>(null);
+
+    useEffect(() => {
+      setEstadoHorario(verificarEstadoAbiertoEcuador());
+    }, []);
 
   useEffect(() => {
-    const cargarCarta = async () => {
-   setCargando(true);
-   try {
-     const [prodRes, promoRes] = await Promise.all([
-       fetch("/api/productos"),
-       fetch("/api/promociones"),
-     ]);
-     const prodData = await prodRes.json();
-     const promoData = await promoRes.json();
-     setProductos((prodData.productos || []).filter((p: ProductoPublico) => p.activo));
-     setPromociones((promoData.promociones || []).filter((pr: PromocionPublica) => pr.activa));
-   } finally {
-     setCargando(false);
-   }
-  };
-    cargarCarta();
+    const cargarContenido = async () => {
+      try {
+        const [prodRes, promoRes] = await Promise.all([
+          fetch("/api/productos"),
+          fetch("/api/promociones"),
+        ]);
+
+        if (prodRes.ok) {
+          const prodData = await prodRes.json();
+          const activos = (prodData.productos || []).filter(
+            (p: ProductoPublico) => p.activo
+          );
+          setProductos(activos);
+        }
+
+        if (promoRes.ok) {
+          const promoData = await promoRes.json();
+          const activas = (promoData.promociones || []).filter(
+            (pr: PromocionPublica) => pr.activa
+          );
+          setPromociones(activas);
+        }
+      } catch {
+        // Mantiene estado inicial si falla la red
+      } finally {
+        setCargando(false);
+      }
+    };
+
+    cargarContenido();
   }, []);
 
-  const categorias = ["Todas", ...Array.from(new Set(productos.map((p) => p.categoria)))];
+  // Categorías y paginación tipo revista (2 productos por pliego en escritorio)
+  const categoriasRevista = useMemo(() => {
+    const unicas = Array.from(new Set(productos.map((p) => p.categoria)));
+    return ["Todas", ...unicas];
+  }, [productos]);
 
-  const productosFiltrados = productos.filter((p) => {
-    const okCat = categoriaActiva === "Todas" || p.categoria === categoriaActiva;
-    const okBusq =
-      p.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
-      p.descripcion.toLowerCase().includes(busqueda.toLowerCase());
-    return okCat && okBusq;
-  });
+  const productosRevista = useMemo(() => {
+    if (categoriaRevista === "Todas") return productos;
+    return productos.filter((p) => p.categoria === categoriaRevista);
+  }, [productos, categoriaRevista]);
+
+  const totalPliegos = Math.max(1, Math.ceil(productosRevista.length / 2));
+  const pliegoActual = Math.min(indicePliego, totalPliegos - 1);
+  const productoIzquierda = productosRevista[pliegoActual * 2] || null;
+  const productoDerecha = productosRevista[pliegoActual * 2 + 1] || null;
+
+  const cambiarPliego = (direccion: "adelante" | "atras") => {
+    if (animandoGiro) return;
+    if (direccion === "adelante" && pliegoActual >= totalPliegos - 1) return;
+    if (direccion === "atras" && pliegoActual <= 0) return;
+
+    setAnimandoGiro(direccion);
+    setTimeout(() => {
+      setIndicePliego((prev) =>
+        direccion === "adelante"
+          ? Math.min(totalPliegos - 1, prev + 1)
+          : Math.max(0, prev - 1)
+      );
+      setAnimandoGiro(null);
+    }, 260);
+  };
+
+  // Lógica de "Construye tu propio helado"
+  const baseActual =
+    BASES_HELADO.find((b) => b.id === baseSeleccionadaId) || BASES_HELADO[1];
+
+  const seleccionarBase = (nuevaBaseId: string) => {
+    setBaseSeleccionadaId(nuevaBaseId);
+    const nuevaBase = BASES_HELADO.find((b) => b.id === nuevaBaseId);
+    if (nuevaBase && saboresElegidos.length > nuevaBase.bolitas) {
+      setSaboresElegidos((prev) => prev.slice(0, nuevaBase.bolitas));
+    }
+    setErrorConstructor("");
+  };
+
+  const toggleSabor = (nombreSabor: string) => {
+    setErrorConstructor("");
+    setSaboresElegidos((prev) => {
+      if (prev.includes(nombreSabor)) {
+        return prev.filter((s) => s !== nombreSabor);
+      }
+      if (prev.length >= baseActual.bolitas) {
+        return [...prev.slice(1), nombreSabor];
+      }
+      return [...prev, nombreSabor];
+    });
+  };
+
+  const toggleTopping = (nombreTopping: string) => {
+    setToppingsElegidos((prev) =>
+      prev.includes(nombreTopping)
+        ? prev.filter((t) => t !== nombreTopping)
+        : [...prev, nombreTopping]
+    );
+  };
+
+  const totalHeladoCentavos = useMemo(() => {
+    const sumaToppings = toppingsElegidos.reduce((acc, nombreTop) => {
+      const encontrado = TOPPINGS_EXTRAS.find((t) => t.nombre === nombreTop);
+      return acc + (encontrado ? encontrado.precioCentavos : 0);
+    }, 0);
+    return baseActual.precioCentavos + sumaToppings;
+  }, [baseActual, toppingsElegidos]);
+
+  const generarTicketParaCaja = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saboresElegidos.length === 0) {
+      setErrorConstructor("Elige al menos un sabor de paila para tu helado.");
+      return;
+    }
+
+    setGenerandoTicket(true);
+    setErrorConstructor("");
+    try {
+      const res = await fetch("/api/tickets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cliente_nombre: nombreClienteHelado.trim() || "Cliente Web",
+          base_nombre: baseActual.nombre,
+          sabores: saboresElegidos,
+          toppings: toppingsElegidos,
+          total_centavos: totalHeladoCentavos,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "No se pudo generar el ticket.");
+      }
+      setTicketGenerado(data.ticket);
+      setCodigoCopiado(false);
+    } catch (err) {
+      setErrorConstructor(
+        err instanceof Error ? err.message : "Error generando ticket."
+      );
+    } finally {
+      setGenerandoTicket(false);
+    }
+  };
+
+  const copiarCodigoTicket = () => {
+    if (!ticketGenerado) return;
+    navigator.clipboard.writeText(ticketGenerado.codigo);
+    setCodigoCopiado(true);
+    setTimeout(() => setCodigoCopiado(false), 2500);
+  };
+
+  const renderPaginaProductoRevista = (
+    prod: ProductoPublico | null,
+    numeroPagina: number
+  ) => {
+    if (!prod) {
+      return (
+        <div className="bg-[#FAF6EE] rounded-2xl border border-[#D9C090]/70 p-8 flex flex-col items-center justify-center text-center min-h-[470px]">
+          <img
+            src="/rosinelda-logo.svg"
+            alt="La Rosinelda"
+            className="w-24 h-24 object-contain opacity-80 mb-4"
+          />
+          <p className="font-marca text-lg text-[#61340E]">
+            Tradición Artesanal Ibarreña
+          </p>
+          <p className="text-xs text-[#875C38] max-w-xs mt-1">
+            Todos nuestros helados se baten en paila de bronce con frutas frescas seleccionadas cada mañana.
+          </p>
+        </div>
+      );
+    }
+
+    const tieneImagenValida = Boolean(prod.imagen_url) && !imagenesFallidas[prod.id];
+
+    return (
+      <article className="bg-[#FAF6EE] rounded-2xl border border-[#D9C090] overflow-hidden shadow-sm flex flex-col justify-between min-h-[470px]">
+        {/* Foto vertical limpia arriba */}
+        <div className="relative aspect-[3/4] w-full max-h-80 bg-gradient-to-br from-[#FBD356]/35 via-[#FAF6EE] to-[#7DCBE3]/30 overflow-hidden flex items-center justify-center">
+          {tieneImagenValida ? (
+            <img
+              src={prod.imagen_url}
+              alt={prod.nombre}
+              className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
+              onError={() =>
+                setImagenesFallidas((prev) => ({ ...prev, [prod.id]: true }))
+              }
+            />
+          ) : (
+            <div className="flex flex-col items-center justify-center p-6 text-center">
+              <div className="w-16 h-16 rounded-full bg-[#FFFFFF] border-2 border-[#D9C090] flex items-center justify-center shadow-xs mb-2">
+                <IceCream className="w-8 h-8 text-[#BB1F34]" />
+              </div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#875C38]">
+                {prod.categoria}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Precio y descripción debajo de la foto en la misma página */}
+        <div className="p-5 flex-1 flex flex-col justify-between bg-[#FAF6EE]">
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#FBD356] text-[#61340E] text-[10px] font-bold uppercase tracking-wide">
+                {prod.categoria === "Copas" ? "Copas Especiales" : prod.categoria}
+              </span>
+              <span className="text-[11px] font-semibold text-[#875C38]">
+                Pág. {numeroPagina}
+              </span>
+            </div>
+
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="font-marca text-xl text-[#61340E] leading-snug">
+                {prod.nombre}
+              </h3>
+              <span className="px-3 py-1 rounded-xl bg-[#BB1F34] text-[#FFFFFF] font-marca text-lg shrink-0 shadow-xs">
+                ${(prod.precio_centavos / 100).toFixed(2)}
+              </span>
+            </div>
+
+            <p className="text-xs text-[#875C38] leading-relaxed mt-2">
+              {prod.descripcion ||
+                "Preparación artesanal elaborada al momento con fruta 100 % natural y receta tradicional de La Rosinelda."}
+            </p>
+          </div>
+
+          <div className="pt-3 mt-3 border-t border-[#D9C090]/60 flex items-center justify-between text-[11px] text-[#875C38]">
+            <span>100 % Natural • Ibarra</span>
+            <span className="font-bold text-[#61340E]">La Rosinelda</span>
+          </div>
+        </div>
+      </article>
+    );
+  };
 
   return (
-    <div className="min-h-screen bg-[#FAF6EE] text-[#61340E] flex flex-col">
-      {/* NAVBAR PÚBLICO */}
-      <header className="sticky top-0 z-40 bg-[#FFFFFF]/95 backdrop-blur-xs border-b-2 border-[#D9C090]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-4">
+    <div className="min-h-screen flex flex-col bg-[#FAF6EE] text-[#61340E]">
+      {/* BARRA DE NAVEGACIÓN SUPERIOR */}
+      <header className="sticky top-0 z-40 bg-[#FFFFFF]/95 backdrop-blur-md border-b-2 border-[#D9C090]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <Link href="/" className="flex items-center gap-3">
-            <img src="/rosinelda-logo.svg" alt="Heladería La Rosinelda" className="h-12 w-auto" />
-            <div>
-              <span className="font-marca text-xl text-[#61340E] block leading-none">
+            <img
+              src="/rosinelda-logo.svg"
+              alt="Logo La Rosinelda"
+              className="h-10 w-auto object-contain"
+            />
+            <div className="leading-tight">
+              <span className="font-marca text-lg text-[#61340E] block">
                 La Rosinelda
               </span>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#BB1F34]">
-                Ibarra • Desde 1988
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#BB1F34]">
+                Desde 1988 • Ibarra
               </span>
             </div>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-bold text-[#61340E]">
-            <a href="#carta" className="hover:text-[#BB1F34] transition-colors">
-              Nuestra Carta
+          <nav className="hidden md:flex items-center gap-6 text-xs font-bold text-[#61340E]">
+            <a href="#menu-revista" className="hover:text-[#BB1F34] transition-colors">
+              Menú Revista
             </a>
-            <a href="#tradicion" className="hover:text-[#BB1F34] transition-colors">
-              Tradición Artesanal
+            <a
+              href="#construye-helado"
+              className="hover:text-[#BB1F34] transition-colors"
+            >
+              Construye tu Helado
             </a>
-            <a href="#visitanos" className="hover:text-[#BB1F34] transition-colors">
-              Ubicación y Horarios
+            {promociones.length > 0 && (
+              <a href="#promociones" className="hover:text-[#BB1F34] transition-colors">
+                Promociones
+              </a>
+            )}
+            <a href="#sobre-nosotros" className="hover:text-[#BB1F34] transition-colors">
+              Sobre Nosotros
+            </a>
+            <a href="#como-llegar" className="hover:text-[#BB1F34] transition-colors">
+              Cómo Llegar
             </a>
           </nav>
 
           <Link
             href="/login"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#61340E] hover:bg-[#BB1F34] text-[#FBD356] hover:text-[#FFFFFF] text-xs font-bold shadow-xs transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FAF6EE] hover:bg-[#FBD356] border border-[#D9C090] text-xs font-bold text-[#61340E] transition-colors"
           >
-            <Lock className="w-3.5 h-3.5" />
-            Portal Interno
+            <LogIn className="w-3.5 h-3.5 text-[#BB1F34]" />
+            <span>Personal</span>
           </Link>
         </div>
       </header>
 
-      {/* HERO PRINCIPAL */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-[#61340E] via-[#61340E] to-[#BB1F34] text-[#FFFFFF]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 md:py-24 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-7 space-y-6">
-            <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold uppercase tracking-wide">
-              <Sparkles className="w-4 h-4" /> Auténticos Helados de Paila en Ibarra
+      {/* 1. HERO CON VIDEO HORIZONTAL DE PRIMERA IMPRESIÓN */}
+      <section className="relative overflow-hidden bg-[#61340E] text-[#FFFFFF]">
+        {/* Video horizontal en bucle */}
+        <video
+          src="/videos/video-horizontal.mp4"
+          autoPlay
+          muted={silenciado}
+          loop
+          playsInline
+          preload="metadata"
+          className="absolute inset-0 w-full h-full object-cover opacity-55"
+        />
+
+        {/* Degradado cálido de marca para contraste perfecto */}
+        <div className="absolute inset-0 bg-gradient-to-r from-[#61340E]/90 via-[#61340E]/70 to-[#61340E]/45" />
+
+        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-20 md:py-28">
+          <div className="max-w-2xl space-y-5">
+            <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold uppercase tracking-wide shadow-sm">
+              <Sparkles className="w-3.5 h-3.5 text-[#BB1F34]" />
+              Heladería • Frutería • Cafetería
             </span>
 
-            <h1 className="font-marca text-4xl sm:text-5xl lg:text-6xl leading-tight text-[#FFFFFF]">
-              El sabor de nuestra tierra batido a mano desde{" "}
-              <span className="text-[#FBD356]">1988</span>.
+            <h1 className="font-marca text-4xl sm:text-5xl md:text-6xl leading-tight text-[#FFFFFF]">
+              El sabor auténtico de Ibarra desde 1988
             </h1>
 
-            <p className="text-base sm:text-lg text-[#FFFFFF]/90 max-w-2xl leading-relaxed">
-              Preparamos helados artesanales en paila de bronce con frutas frescas de Imbabura,
-              copas especiales, barquillos crujientes y cafetería tradicional para compartir en
-              familia.
+            <p className="text-base sm:text-lg text-[#FAF6EE]/95 leading-relaxed">
+              Helado de paila batido artesanalmente con frutas 100 % naturales,
+              copas especiales, granizados ibarreños y café recién pasado para
+              disfrutar en familia.
             </p>
 
-            <div className="flex flex-wrap gap-3.5 pt-2">
+            <div className="flex flex-wrap items-center gap-3 pt-2">
               <a
-                href="#carta"
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#FBD356] hover:bg-[#FFFFFF] text-[#61340E] font-bold text-sm shadow-lg transition-colors"
+                href="#menu-revista"
+                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#BB1F34] hover:bg-[#FBD356] text-[#FFFFFF] hover:text-[#61340E] font-bold text-sm shadow-lg transition-all"
               >
-                <IceCream className="w-5 h-5" />
-                Explorar Carta en Vivo
+                <BookOpen className="w-4 h-4" />
+                Explorar Menú Revista
               </a>
+
               <a
-                href="#visitanos"
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl border-2 border-[#D9C090]/60 hover:border-[#FBD356] text-[#FFFFFF] font-bold text-sm transition-colors"
+                href="#construye-helado"
+                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#FFFFFF]/95 hover:bg-[#7DCBE3] text-[#61340E] font-bold text-sm shadow-lg transition-all"
               >
-                <MapPin className="w-5 h-5 text-[#FBD356]" />
-                Cómo Llegar
+                <IceCream className="w-4 h-4 text-[#BB1F34]" />
+                Construye tu Propio Helado
               </a>
             </div>
           </div>
 
-          <div className="lg:col-span-5">
-            <div className="bg-[#FFFFFF]/10 backdrop-blur-xs border-2 border-[#FBD356]/40 rounded-3xl p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="font-marca text-xl text-[#FBD356]">Especialidades de la Casa</span>
-                <span className="px-3 py-1 rounded-full bg-[#BB1F34] text-[#FFFFFF] text-xs font-bold">
-                  100% Natural
-                </span>
-              </div>
-              <p className="text-sm text-[#FFFFFF]/85">
-                Desde nuestros clásicos sabores de mora, taxo, ron pasas y leche hasta copas
-                elaboradas al momento y cafetería de sal.
-              </p>
-              <div className="grid grid-cols-3 gap-3 pt-2 text-center">
-                <div className="p-3 rounded-2xl bg-[#61340E]/70 border border-[#D9C090]/30">
-                  <p className="font-marca text-2xl text-[#FBD356]">+35</p>
-                  <p className="text-[11px] text-[#FFFFFF]/80">Años de tradición</p>
-                </div>
-                <div className="p-3 rounded-2xl bg-[#61340E]/70 border border-[#D9C090]/30">
-                  <p className="font-marca text-2xl text-[#7DCBE3]">{productos.length}</p>
-                  <p className="text-[11px] text-[#FFFFFF]/80">Opciones en carta</p>
-                </div>
-                <div className="p-3 rounded-2xl bg-[#61340E]/70 border border-[#D9C090]/30">
-                  <p className="font-marca text-2xl text-[#FBD356]">100%</p>
-                  <p className="text-[11px] text-[#FFFFFF]/80">Fruta natural</p>
-                </div>
-              </div>
-            </div>
-          </div>
+          {/* Botón discreto de audio para el video */}
+          <button
+            type="button"
+            onClick={() => setSilenciado((s) => !s)}
+            className="mt-8 sm:mt-0 sm:absolute sm:bottom-6 sm:right-6 inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#61340E]/80 hover:bg-[#61340E] border border-[#D9C090]/50 text-xs font-bold text-[#FAF6EE] backdrop-blur-xs cursor-pointer"
+          >
+            {silenciado ? (
+              <>
+                <VolumeX className="w-4 h-4 text-[#FBD356]" />
+                Activar sonido
+              </>
+            ) : (
+              <>
+                <Volume2 className="w-4 h-4 text-[#7DCBE3]" />
+                Silenciar video
+              </>
+            )}
+          </button>
         </div>
       </section>
 
-      {/* PROMOCIONES VIGENTES */}
-        {promociones.length > 0 && (
-          <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-12 w-full">
-            <div className="bg-[#FFFFFF] border-2 border-[#FBD356] rounded-3xl p-6 md:p-8 shadow-sm space-y-5">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <div>
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#BB1F34] text-[#FFFFFF] text-xs font-bold uppercase">
-                    <Sparkles className="w-3.5 h-3.5" /> Promociones Vigentes
-                  </span>
-                  <h2 className="font-marca text-2xl md:text-3xl text-[#61340E] mt-1">
-                    Ofertas Especiales de la Semana
-                  </h2>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {promociones.map((promo) => (
-                  <div
-                    key={promo.id}
-                    className="p-5 rounded-2xl bg-[#FAF6EE] border-2 border-[#D9C090] flex flex-col justify-between space-y-3"
-                  >
-                    <div className="space-y-2">
-                      <span className="inline-block px-3 py-0.5 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold">
-                        {promo.etiqueta}
-                      </span>
-                      <h3 className="font-marca text-lg text-[#61340E]">{promo.titulo}</h3>
-                      <p className="text-xs text-[#875C38] leading-relaxed">{promo.descripcion}</p>
-                    </div>
-                    {promo.vigencia && (
-                      <p className="text-[11px] font-bold text-[#BB1F34] pt-2 border-t border-[#D9C090]/60">
-                        {promo.vigencia}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
+      {/* 2. PROMOCIONES ACTIVAS */}
+      {promociones.length > 0 && (
+        <section id="promociones" className="max-w-6xl mx-auto px-4 sm:px-6 pt-14">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
+            <div>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#BB1F34]/10 text-[#BB1F34] text-xs font-bold uppercase">
+                <Tag className="w-3.5 h-3.5" /> Antojos de Temporada
+              </span>
+              <h2 className="font-marca text-2xl sm:text-3xl text-[#61340E] mt-1">
+                Promociones Especiales
+              </h2>
             </div>
-          </section>
-        )}
-        
-      {/* CATÁLOGO PÚBLICO SINCRONIZADO CON TURSO */}
-      <section id="carta" className="max-w-7xl mx-auto px-4 sm:px-6 py-16 space-y-8 w-full">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#7DCBE3]/40 text-[#61340E] text-xs font-bold uppercase">
-              <IceCream className="w-3.5 h-3.5" /> Carta Actualizada en Tiempo Real
-            </span>
-            <h2 className="font-marca text-3xl md:text-4xl text-[#61340E] mt-2">
-              Nuestros Sabores, Copas y Cafetería
-            </h2>
-            <p className="text-sm text-[#875C38] mt-1">
-              Precios referenciales antes de IVA • Productos disponibles hoy en nuestro local de Ibarra.
+            <p className="text-xs text-[#875C38]">
+              Disponibles directamente en nuestro local de Ibarra
             </p>
           </div>
 
-          <div className="relative w-full md:w-72">
-            <Search className="w-4 h-4 text-[#875C38] absolute left-3.5 top-3" />
-            <input
-              type="text"
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar sabor o producto..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#FFFFFF] border-2 border-[#D9C090] focus:border-[#BB1F34] focus:outline-none text-sm"
-            />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {promociones.map((promo) => (
+              <div
+                key={promo.id}
+                className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-6 shadow-xs flex flex-col justify-between hover:border-[#BB1F34] transition-colors"
+              >
+                <div className="space-y-3">
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold">
+                    <Sparkles className="w-3.5 h-3.5 text-[#BB1F34]" />
+                    {promo.etiqueta}
+                  </span>
+                  <h3 className="font-marca text-xl text-[#61340E] leading-snug">
+                    {promo.titulo}
+                  </h3>
+                  <p className="text-xs text-[#875C38] leading-relaxed">
+                    {promo.descripcion}
+                  </p>
+                </div>
+
+                {promo.vigencia && (
+                  <div className="mt-4 pt-3 border-t border-[#D9C090]/60 flex items-center gap-1.5 text-xs font-bold text-[#BB1F34]">
+                    <Calendar className="w-3.5 h-3.5 shrink-0" />
+                    <span>{promo.vigencia}</span>
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
+        </section>
+      )}
+
+      {/* 3. MENÚ TIPO REVISTA INTERACTIVO (ANIMACIÓN PAGE-FLIP) */}
+      <section id="menu-revista" className="max-w-6xl mx-auto px-4 sm:px-6 pt-16">
+        <div className="text-center max-w-2xl mx-auto space-y-2 mb-8">
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold uppercase">
+            <BookOpen className="w-3.5 h-3.5 text-[#BB1F34]" /> Carta Interactiva
+          </span>
+          <h2 className="font-marca text-3xl sm:text-4xl text-[#61340E]">
+            Nuestro Menú Revista
+          </h2>
+          <p className="text-sm text-[#875C38]">
+            Pasa las páginas para descubrir nuestras especialidades artesanales con precios actualizados.
+          </p>
         </div>
 
-        {/* Filtros de categoría */}
-        <div className="flex flex-wrap gap-2">
-          {categorias.map((cat) => (
+        {/* Pestañas de categoría */}
+        <div className="flex flex-wrap justify-center gap-2 mb-6">
+          {categoriasRevista.map((cat) => (
             <button
               key={cat}
               type="button"
-              onClick={() => setCategoriaActiva(cat)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                categoriaActiva === cat
+              onClick={() => {
+                setCategoriaRevista(cat);
+                setIndicePliego(0);
+              }}
+              className={`px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                categoriaRevista === cat
                   ? "bg-[#BB1F34] text-[#FFFFFF] shadow-xs"
-                  : "bg-[#FFFFFF] text-[#61340E] border border-[#D9C090] hover:bg-[#FBD356]/50"
+                  : "bg-[#FFFFFF] border border-[#D9C090] text-[#61340E] hover:bg-[#FBD356]/60"
               }`}
             >
-              {cat}
+              {cat === "Copas" ? "Copas Especiales" : cat}
             </button>
           ))}
         </div>
 
-        {/* Grid de productos activos */}
-        {cargando ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-              <div key={n} className="h-72 rounded-3xl bg-[#FFFFFF] border border-[#D9C090] animate-pulse" />
-            ))}
-          </div>
-        ) : productosFiltrados.length === 0 ? (
-          <div className="p-12 rounded-3xl bg-[#FFFFFF] border-2 border-dashed border-[#D9C090] text-center text-[#875C38]">
-            No encontramos productos con ese criterio de búsqueda.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {productosFiltrados.map((prod) => (
-              <article
-                key={prod.id}
-                className="bg-[#FFFFFF] border-2 border-[#D9C090] hover:border-[#BB1F34] rounded-3xl overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
+        {/* Contenedor Libro / Revista */}
+        <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-4 sm:p-7 shadow-md">
+          {cargando ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="h-[470px] rounded-2xl bg-[#FAF6EE] animate-pulse" />
+              <div className="h-[470px] rounded-2xl bg-[#FAF6EE] animate-pulse hidden md:block" />
+            </div>
+          ) : productosRevista.length === 0 ? (
+            <p className="text-center text-sm text-[#875C38] py-16">
+              No hay productos disponibles en esta categoría por el momento.
+            </p>
+          ) : (
+            <div
+              className="relative"
+              style={{ perspective: "1800px" }}
+            >
+              <div
+                className={`grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6 transition-all duration-300 ease-out origin-center ${
+                  animandoGiro === "adelante"
+                    ? "opacity-40 scale-[0.98] -rotate-y-6"
+                    : animandoGiro === "atras"
+                      ? "opacity-40 scale-[0.98] rotate-y-6"
+                      : "opacity-100 scale-100"
+                }`}
               >
-                <div>
-                  <div className="relative h-48 bg-[#D9C090]/25 overflow-hidden">
-                    <img
-                      src={prod.imagen_url}
-                      alt={prod.nombre}
-                      className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
+                {/* Página Izquierda */}
+                {renderPaginaProductoRevista(productoIzquierda, pliegoActual * 2 + 1)}
+
+                {/* Página Derecha (siempre visible en escritorio, o cuando hay segundo producto) */}
+                <div className={productoDerecha ? "block" : "hidden md:block"}>
+                  {renderPaginaProductoRevista(productoDerecha, pliegoActual * 2 + 2)}
+                </div>
+              </div>
+
+              {/* Controles de navegación de página */}
+              <div className="mt-6 pt-4 border-t border-[#D9C090]/70 flex items-center justify-between gap-4">
+                <button
+                  type="button"
+                  disabled={pliegoActual <= 0 || Boolean(animandoGiro)}
+                  onClick={() => cambiarPliego("atras")}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#FAF6EE] hover:bg-[#FBD356] border border-[#D9C090] text-xs font-bold text-[#61340E] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  Página Anterior
+                </button>
+
+                <div className="flex items-center gap-1.5">
+                  {Array.from({ length: totalPliegos }).map((_, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setIndicePliego(idx)}
+                      aria-label={`Ir al pliego ${idx + 1}`}
+                      className={`h-2.5 rounded-full transition-all cursor-pointer ${
+                        idx === pliegoActual
+                          ? "w-7 bg-[#BB1F34]"
+                          : "w-2.5 bg-[#D9C090] hover:bg-[#875C38]"
+                      }`}
                     />
-                    <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-[#61340E]/90 text-[#FBD356] text-[11px] font-bold">
-                      {prod.categoria}
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={pliegoActual >= totalPliegos - 1 || Boolean(animandoGiro)}
+                  onClick={() => cambiarPliego("adelante")}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#61340E] hover:bg-[#BB1F34] text-xs font-bold text-[#FFFFFF] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  Siguiente Página
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 4. CONSTRUYE TU PROPIO HELADO (TICKET PARA CAJA) */}
+      <section id="construye-helado" className="max-w-6xl mx-auto px-4 sm:px-6 pt-16">
+        <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-6 sm:p-8 shadow-sm">
+          <div className="max-w-2xl mb-8">
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#7DCBE3]/35 text-[#61340E] text-xs font-bold uppercase">
+              <IceCream className="w-3.5 h-3.5 text-[#BB1F34]" /> Experiencia Interactiva
+            </span>
+            <h2 className="font-marca text-3xl text-[#61340E] mt-1">
+              Construye tu Propio Helado
+            </h2>
+            <p className="text-sm text-[#875C38] mt-1">
+              Combina tu envase favorito, sabores batidos en paila y toppings. Al finalizar recibirás un{" "}
+              <strong className="text-[#61340E]">código de ticket</strong> para presentarlo directamente en caja.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Pasos de selección */}
+            <div className="lg:col-span-7 space-y-6">
+              {/* Paso 1: Base */}
+              <div className="space-y-3">
+                <h3 className="font-marca text-lg text-[#61340E] flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-full bg-[#BB1F34] text-[#FFFFFF] text-xs flex items-center justify-center">
+                    1
+                  </span>
+                  Elige tu Base o Envase
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {BASES_HELADO.map((base) => {
+                    const seleccionada = base.id === baseSeleccionadaId;
+                    return (
+                      <button
+                        key={base.id}
+                        type="button"
+                        onClick={() => seleccionarBase(base.id)}
+                        className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                          seleccionada
+                            ? "bg-[#FBD356]/30 border-[#BB1F34]"
+                            : "bg-[#FAF6EE] border-[#D9C090] hover:border-[#61340E]"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-sm text-[#61340E]">
+                            {base.nombre}
+                          </span>
+                          <span className="font-marca text-sm text-[#BB1F34]">
+                            ${(base.precioCentavos / 100).toFixed(2)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#875C38] mt-0.5">{base.detalle}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Paso 2: Sabores de Paila */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-marca text-lg text-[#61340E] flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-full bg-[#BB1F34] text-[#FFFFFF] text-xs flex items-center justify-center">
+                      2
+                    </span>
+                    Elige tus Sabores de Paila
+                  </h3>
+                  <span className="text-xs font-bold text-[#BB1F34]">
+                    {saboresElegidos.length} de {baseActual.bolitas}{" "}
+                    {baseActual.bolitas === 1 ? "bolita" : "bolitas"}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {SABORES_PAILA.map((sabor) => {
+                    const elegido = saboresElegidos.includes(sabor.nombre);
+                    return (
+                      <button
+                        key={sabor.id}
+                        type="button"
+                        onClick={() => toggleSabor(sabor.nombre)}
+                        className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                          elegido
+                            ? "bg-[#61340E] text-[#FFFFFF] border-[#61340E] shadow-xs"
+                            : "bg-[#FAF6EE] text-[#61340E] border-[#D9C090] hover:border-[#BB1F34]"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span
+                            className="w-4 h-4 rounded-full border border-[#FFFFFF]/60"
+                            style={{ backgroundColor: sabor.color }}
+                          />
+                          {elegido && <Check className="w-4 h-4 text-[#FBD356]" />}
+                        </div>
+                        <p className="font-bold text-xs leading-snug">{sabor.nombre}</p>
+                        <p
+                          className={`text-[10px] mt-0.5 ${
+                            elegido ? "text-[#FAF6EE]/80" : "text-[#875C38]"
+                          }`}
+                        >
+                          {sabor.nota}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Paso 3: Toppings */}
+              <div className="space-y-3">
+                <h3 className="font-marca text-lg text-[#61340E] flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-full bg-[#BB1F34] text-[#FFFFFF] text-xs flex items-center justify-center">
+                    3
+                  </span>
+                  Agrega Toppings y Fruta (Opcional)
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {TOPPINGS_EXTRAS.map((top) => {
+                    const elegido = toppingsElegidos.includes(top.nombre);
+                    return (
+                      <button
+                        key={top.id}
+                        type="button"
+                        onClick={() => toggleTopping(top.nombre)}
+                        className={`px-3.5 py-2.5 rounded-2xl border-2 flex items-center justify-between text-xs font-bold transition-all cursor-pointer ${
+                          elegido
+                            ? "bg-[#7DCBE3]/30 border-[#61340E] text-[#61340E]"
+                            : "bg-[#FAF6EE] border-[#D9C090] text-[#61340E] hover:border-[#BB1F34]"
+                        }`}
+                      >
+                        <span>{top.nombre}</span>
+                        <span className="text-[#BB1F34]">
+                          +${(top.precioCentavos / 100).toFixed(2)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Resumen y Ticket Digital */}
+            <div className="lg:col-span-5 bg-[#FAF6EE] border-2 border-[#D9C090] rounded-3xl p-6 space-y-5">
+              <div className="flex items-center justify-between border-b border-[#D9C090] pb-3">
+                <h3 className="font-marca text-xl text-[#61340E]">Tu Creación</h3>
+                <span className="font-marca text-2xl text-[#BB1F34]">
+                  ${(totalHeladoCentavos / 100).toFixed(2)}
+                </span>
+              </div>
+
+              <div className="space-y-2.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-[#875C38]">Base seleccionada:</span>
+                  <span className="font-bold text-[#61340E]">{baseActual.nombre}</span>
+                </div>
+
+                <div>
+                  <span className="text-[#875C38] block mb-1">Sabores de paila:</span>
+                  {saboresElegidos.length === 0 ? (
+                    <span className="text-[#BB1F34] font-semibold">
+                      Ningún sabor elegido aún
+                    </span>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {saboresElegidos.map((s) => (
+                        <span
+                          key={s}
+                          className="px-2.5 py-1 rounded-full bg-[#FBD356] text-[#61340E] font-bold"
+                        >
+                          {s}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <span className="text-[#875C38] block mb-1">Toppings:</span>
+                  {toppingsElegidos.length === 0 ? (
+                    <span className="text-[#875C38] italic">Sin toppings adicionales</span>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {toppingsElegidos.map((t) => (
+                        <span
+                          key={t}
+                          className="px-2.5 py-1 rounded-full bg-[#FFFFFF] border border-[#D9C090] text-[#61340E] font-semibold"
+                        >
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {errorConstructor && (
+                <div className="p-3 rounded-xl bg-[#BB1F34]/10 border border-[#BB1F34] text-xs font-bold text-[#BB1F34]">
+                  {errorConstructor}
+                </div>
+              )}
+
+              <form onSubmit={generarTicketParaCaja} className="space-y-3 pt-2">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-[#875C38] mb-1">
+                    Tu nombre (para llamarte en caja - opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={nombreClienteHelado}
+                    onChange={(e) => setNombreClienteHelado(e.target.value)}
+                    placeholder="Ej. Camila"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFFFF] border border-[#D9C090] text-xs text-[#61340E]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={generandoTicket}
+                  className="w-full py-3.5 rounded-2xl bg-[#BB1F34] hover:bg-[#61340E] text-[#FFFFFF] font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Ticket className="w-4 h-4" />
+                  {generandoTicket ? "Generando Ticket..." : "Generar Ticket para Caja"}
+                </button>
+              </form>
+
+              {/* Comprobante generado listo para presentar en caja */}
+              {ticketGenerado && (
+                <div className="p-5 rounded-2xl bg-[#FFFFFF] border-2 border-dashed border-[#BB1F34] space-y-3 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase text-[#875C38]">
+                      Ticket Listo para Caja
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-[#7DCBE3]/40 text-[#61340E] text-[10px] font-bold">
+                      Pendiente de cobro
                     </span>
                   </div>
 
-                  <div className="p-5">
-                    <h3 className="font-marca text-lg text-[#61340E] leading-snug">
-                      {prod.nombre}
-                    </h3>
-                    <p className="text-xs text-[#875C38] mt-1.5 line-clamp-3 leading-relaxed">
-                      {prod.descripcion}
-                    </p>
+                  <div className="flex items-center justify-between bg-[#FAF6EE] px-4 py-3 rounded-xl border border-[#D9C090]">
+                    <div>
+                      <span className="text-[10px] uppercase font-bold text-[#875C38] block">
+                        Código de Pedido
+                      </span>
+                      <span className="font-marca text-2xl text-[#BB1F34] tracking-wider">
+                        {ticketGenerado.codigo}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={copiarCodigoTicket}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#FBD356] text-[#61340E] text-xs font-bold cursor-pointer"
+                    >
+                      {codigoCopiado ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" /> Copiado
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" /> Copiar
+                        </>
+                      )}
+                    </button>
                   </div>
+
+                  <p className="text-xs text-[#61340E] leading-relaxed">
+                    Muestra este código <strong>{ticketGenerado.codigo}</strong> al cajero en{" "}
+                    <strong>La Rosinelda</strong> para facturar tu helado por{" "}
+                    <strong>${(ticketGenerado.total_centavos / 100).toFixed(2)}</strong> (+ IVA).
+                  </p>
                 </div>
-
-                <div className="px-5 pb-5 pt-3 border-t border-[#D9C090]/50 flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase text-[#875C38]">Precio</span>
-                  <span className="font-marca text-2xl text-[#BB1F34]">
-                    ${(prod.precio_centavos / 100).toFixed(2)}
-                  </span>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* PILARES DE TRADICIÓN */}
-      <section id="tradicion" className="bg-[#FFFFFF] border-y-2 border-[#D9C090] py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="p-6 rounded-3xl bg-[#FAF6EE] border border-[#D9C090] space-y-2">
-            <div className="w-11 h-11 rounded-2xl bg-[#FBD356] text-[#61340E] flex items-center justify-center">
-              <Award className="w-6 h-6" />
+              )}
             </div>
-            <h3 className="font-marca text-xl text-[#61340E]">Paila de Bronce Artesanal</h3>
-            <p className="text-sm text-[#875C38] leading-relaxed">
-              Conservamos el batido tradicional sobre hielo y sal en grano que logra una textura
-              cremosa inconfundible.
-            </p>
-          </div>
-
-          <div className="p-6 rounded-3xl bg-[#FAF6EE] border border-[#D9C090] space-y-2">
-            <div className="w-11 h-11 rounded-2xl bg-[#7DCBE3]/50 text-[#61340E] flex items-center justify-center">
-              <Sparkles className="w-6 h-6" />
-            </div>
-            <h3 className="font-marca text-xl text-[#61340E]">Cosecha de Imbabura</h3>
-            <p className="text-sm text-[#875C38] leading-relaxed">
-              Seleccionamos mora de Castilla, taxo, guanábana y naranjilla fresca de productores
-              locales de la provincia.
-            </p>
-          </div>
-
-          <div className="p-6 rounded-3xl bg-[#FAF6EE] border border-[#D9C090] space-y-2">
-            <div className="w-11 h-11 rounded-2xl bg-[#BB1F34]/15 text-[#BB1F34] flex items-center justify-center">
-              <Heart className="w-6 h-6" />
-            </div>
-            <h3 className="font-marca text-xl text-[#61340E]">Punto de Encuentro Familiar</h3>
-            <p className="text-sm text-[#875C38] leading-relaxed">
-              Un espacio acogedor en el corazón de Ibarra para disfrutar helados, desayunos y
-              cafetería de sal.
-            </p>
           </div>
         </div>
       </section>
 
-      {/* UBICACIÓN Y FOOTER */}
-      <footer id="visitanos" className="bg-[#61340E] text-[#FFFFFF] mt-auto">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-3 gap-8">
-          <div className="space-y-3">
-            <div className="flex items-center gap-3">
-              <img src="/rosinelda-logo.svg" alt="La Rosinelda" className="h-12 w-auto" />
+      {/* 5. SOBRE NOSOTROS (BREVE HISTORIA) */}
+      <section id="sobre-nosotros" className="max-w-6xl mx-auto px-4 sm:px-6 pt-16 pb-16">
+        <div className="bg-[#61340E] text-[#FFFFFF] rounded-3xl p-7 sm:p-10 shadow-md grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7 space-y-4">
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold uppercase">
+              <Heart className="w-3.5 h-3.5 text-[#BB1F34]" /> Sobre Nosotros
+            </span>
+
+            <h2 className="font-marca text-3xl sm:text-4xl text-[#FFFFFF]">
+              Una tradición ibarreña que endulza generaciones
+            </h2>
+
+            <p className="text-sm text-[#FAF6EE]/90 leading-relaxed">
+              Desde <strong>1988</strong>, en el corazón de <strong>Ibarra</strong>, La Rosinelda nació con una convicción sencilla: honrar el auténtico helado de paila elaborado artesanalmente con frutas 100 % naturales, escogidas meticulosamente cada mañana.
+            </p>
+
+            <p className="text-sm text-[#FAF6EE]/90 leading-relaxed">
+              Lo que comenzó como un rincón familiar se convirtió en un clásico punto de encuentro de la Ciudad Blanca, donde cada copa especial, granizado de naranjilla y taza de café conserva el sabor genuino de nuestra tierra.
+            </p>
+          </div>
+
+          <div className="lg:col-span-5 grid grid-cols-1 gap-3.5">
+            <div className="p-4 rounded-2xl bg-[#FFFFFF]/10 border border-[#D9C090]/30 flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#FBD356] text-[#61340E] flex items-center justify-center shrink-0">
+                <Award className="w-5 h-5" />
+              </div>
               <div>
-                <h3 className="font-marca text-xl text-[#FBD356]">Heladería La Rosinelda</h3>
-                <p className="text-xs text-[#D9C090]">Tradición Heladera desde 1988</p>
+                <h3 className="font-marca text-base text-[#FBD356]">
+                  Desde 1988 en Ibarra
+                </h3>
+                <p className="text-xs text-[#FAF6EE]/85 mt-0.5">
+                  Más de tres décadas acompañando tardes en familia y amigos.
+                </p>
               </div>
             </div>
-            <p className="text-xs text-[#FFFFFF]/80 leading-relaxed">
-              Helados artesanales de paila, copas especiales, barquillos y cafetería tradicional en
-              Ibarra, Ecuador.
-            </p>
-          </div>
 
-          <div className="space-y-2 text-xs">
-            <h4 className="font-marca text-base text-[#FBD356]">Visítanos en Ibarra</h4>
-            <p className="flex items-center gap-2 text-[#FFFFFF]/90">
-              <MapPin className="w-4 h-4 text-[#FBD356] shrink-0" />
-              Centro Histórico de Ibarra, Imbabura – Ecuador
-            </p>
-            <p className="flex items-center gap-2 text-[#FFFFFF]/90">
-              <Clock className="w-4 h-4 text-[#FBD356] shrink-0" />
-              Lunes a Domingo: 09h00 – 20h30
-            </p>
-            <p className="flex items-center gap-2 text-[#FFFFFF]/90">
-              <Phone className="w-4 h-4 text-[#FBD356] shrink-0" />
-              Pedidos y eventos: (06) 295-0000
-            </p>
-          </div>
-
-          <div className="space-y-3 text-xs md:text-right flex flex-col md:items-end justify-between">
-            <div>
-              <h4 className="font-marca text-base text-[#FBD356]">Sistema de Gestión</h4>
-              <p className="text-[#FFFFFF]/80 mt-1">
-                Acceso exclusivo para personal de caja y administración.
-              </p>
+            <div className="p-4 rounded-2xl bg-[#FFFFFF]/10 border border-[#D9C090]/30 flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#7DCBE3] text-[#61340E] flex items-center justify-center shrink-0">
+                <Leaf className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-marca text-base text-[#7DCBE3]">
+                  100 % Fruta Natural
+                </h3>
+                <p className="text-xs text-[#FAF6EE]/85 mt-0.5">
+                  Mora, taxo, naranjilla y guanábana frescos, sin saborizantes artificiales.
+                </p>
+              </div>
             </div>
-            <Link
-              href="/login"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FBD356] hover:bg-[#BB1F34] text-[#61340E] hover:text-[#FFFFFF] font-bold transition-colors"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              Ingresar al Sistema
-            </Link>
+
+            <div className="p-4 rounded-2xl bg-[#FFFFFF]/10 border border-[#D9C090]/30 flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#BB1F34] text-[#FFFFFF] flex items-center justify-center shrink-0">
+                <IceCream className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-marca text-base text-[#FFFFFF]">
+                  Receta Artesanal de Paila
+                </h3>
+                <p className="text-xs text-[#FAF6EE]/85 mt-0.5">
+                  Textura cremosa lograda con paciencia y tradición imbabureña.
+                </p>
+              </div>
+            </div>
           </div>
+        </div>
+      </section>
+
+      {/* 6. PIE DE PÁGINA (HORARIO 09:00-19:00, GOOGLE MAPS Y REDES SOCIALES) */}
+      <footer
+        id="como-llegar"
+        className="mt-auto bg-[#FFFFFF] border-t-2 border-[#D9C090] text-[#61340E]"
+      >
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-3 gap-8">
+          {/* Columna 1: Marca */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-3">
+              <img
+                src="/rosinelda-logo.svg"
+                alt="La Rosinelda"
+                className="h-11 w-auto object-contain"
+              />
+              <div>
+                <span className="font-marca text-xl text-[#61340E] block">
+                  La Rosinelda
+                </span>
+                <span className="text-xs text-[#875C38]">
+                  Heladería • Frutería • Cafetería
+                </span>
+              </div>
+            </div>
+            <p className="text-xs text-[#875C38] leading-relaxed">
+              El sabor auténtico de Ibarra desde 1988. Visítanos y disfruta nuestros helados de paila, copas especiales y cafetería artesanal.
+            </p>
+          </div>
+
+          {/* Columna 2: Horario y Cómo Llegar */}
+          <div className="space-y-3">
+            <h3 className="font-marca text-lg text-[#61340E] flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[#BB1F34]" />
+              Horario y Ubicación
+            </h3>
+
+            <p className="text-xs text-[#61340E] font-semibold">
+              Lunes a domingo: 09:00 – 19:00
+            </p>
+
+            {estadoHorario && (
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
+                  estadoHorario.abierto
+                    ? "bg-[#7DCBE3]/35 text-[#61340E]"
+                    : "bg-[#BB1F34]/10 text-[#BB1F34]"
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    estadoHorario.abierto ? "bg-[#61340E]" : "bg-[#BB1F34]"
+                  }`}
+                />
+                {estadoHorario.texto}
+              </span>
+            )}
+
+            <div className="pt-1">
+              <a
+                href={GOOGLE_MAPS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#BB1F34] hover:bg-[#61340E] text-[#FFFFFF] text-xs font-bold transition-colors shadow-xs"
+              >
+                <MapPin className="w-4 h-4" />
+                Cómo llegar en Google Maps
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+
+          {/* Columna 3: Redes Sociales */}
+          <div className="space-y-3">
+            <h3 className="font-marca text-lg text-[#61340E]">Síguenos en Redes</h3>
+            <p className="text-xs text-[#875C38]">
+              Conoce nuestros sabores del día y comparte tu experiencia en Ibarra.
+            </p>
+
+            <div className="flex flex-col gap-2">
+              {REDES_SOCIALES.map((red) => (
+                <a
+                  key={red.nombre}
+                  href={red.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-2 rounded-xl bg-[#FAF6EE] hover:bg-[#FBD356]/60 border border-[#D9C090] flex items-center justify-between text-xs font-bold text-[#61340E] transition-colors"
+                >
+                  <span>{red.nombre}</span>
+                  <span className="text-[#875C38] font-normal flex items-center gap-1">
+                    {red.usuario}
+                    <ExternalLink className="w-3 h-3 text-[#BB1F34]" />
+                  </span>
+                </a>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="border-t border-[#D9C090]/60 py-4 px-4 text-center text-[11px] text-[#875C38]">
+          © 2026 Heladería y Cafetería La Rosinelda • Ibarra, Ecuador. Todos los derechos reservados.
         </div>
       </footer>
     </div>

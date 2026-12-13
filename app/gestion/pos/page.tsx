@@ -19,6 +19,8 @@ import {
   IceCream,
   Percent,
   UserCheck,
+  Ticket,
+  X,
 } from "lucide-react";
 
 interface ProductoPOS {
@@ -35,6 +37,19 @@ interface ProductoPOS {
 interface ItemCarrito {
   producto: ProductoPOS;
   cantidad: number;
+}
+
+interface TicketWebItem {
+  id: number;
+  codigo: string;
+  cliente_nombre: string;
+  base_nombre: string;
+  sabores: string[];
+  toppings: string[];
+  descripcion_completa: string;
+  total_centavos: number;
+  estado: string;
+  creado_en: string;
 }
 
 interface FacturaEmitida {
@@ -80,6 +95,13 @@ export default function PuntoDeVentaPage() {
   const [carrito, setCarrito] = useState<ItemCarrito[]>([]);
   const [descuentoPorcentaje, setDescuentoPorcentaje] = useState("0");
 
+  // Modal de Tickets Web
+  const [modalTicketsAbierto, setModalTicketsAbierto] = useState(false);
+  const [ticketsPendientes, setTicketsPendientes] = useState<TicketWebItem[]>([]);
+  const [cargandoTickets, setCargandoTickets] = useState(false);
+  const [busquedaTicket, setBusquedaTicket] = useState("");
+  const [ticketsCargadosIds, setTicketsCargadosIds] = useState<number[]>([]);
+
   // Datos de facturación
   const [tipoCliente, setTipoCliente] = useState<"consumidor_final" | "datos">("consumidor_final");
   const [tipoIdentificacion, setTipoIdentificacion] = useState<"cedula" | "ruc">("cedula");
@@ -113,13 +135,10 @@ export default function PuntoDeVentaPage() {
 
       const prodData = await prodRes.json();
       const activos: ProductoPOS[] = (prodData.productos || [])
-        .filter((p: ProductoPOS) => p.activo)
+        .filter((p: ProductoPOS) => p.activo && !p.nombre.startsWith("Ticket ROS-"))
         .map((p: ProductoPOS) => ({
           ...p,
-          disponible:
-            typeof p.disponible === "number"
-              ? p.disponible
-              : null,
+          disponible: typeof p.disponible === "number" ? p.disponible : null,
         }));
       setProductos(activos);
 
@@ -139,6 +158,63 @@ export default function PuntoDeVentaPage() {
   useEffect(() => {
     cargarCatalogo();
   }, []);
+
+  const abrirModalTickets = async () => {
+    setModalTicketsAbierto(true);
+    setBusquedaTicket("");
+    setCargandoTickets(true);
+    try {
+      const res = await fetch("/api/tickets?estado=pendiente");
+      const data = await res.json();
+      if (res.ok) {
+        setTicketsPendientes(data.tickets || []);
+      }
+    } catch {
+      setError("No se pudieron cargar los tickets web.");
+    } finally {
+      setCargandoTickets(false);
+    }
+  };
+
+  const cargarTicketEnOrden = async (ticket: TicketWebItem) => {
+    setError("");
+    try {
+      const res = await fetch("/api/tickets", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: ticket.id, accion: "cargar_pos" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "No se pudo cargar el ticket.");
+      }
+
+      const prodTicket: ProductoPOS = data.producto_pos;
+      setCarrito((prev) => {
+        const yaExiste = prev.some((i) => i.producto.id === prodTicket.id);
+        if (yaExiste) return prev;
+        return [...prev, { producto: prodTicket, cantidad: 1 }];
+      });
+
+      setTicketsCargadosIds((prev) =>
+        prev.includes(ticket.id) ? prev : [...prev, ticket.id]
+      );
+      setModalTicketsAbierto(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error cargando ticket en caja.");
+    }
+  };
+
+  const ticketsFiltrados = useMemo(() => {
+    const q = busquedaTicket.trim().toLowerCase();
+    if (!q) return ticketsPendientes;
+    return ticketsPendientes.filter(
+      (t) =>
+        t.codigo.toLowerCase().includes(q) ||
+        t.cliente_nombre.toLowerCase().includes(q) ||
+        t.descripcion_completa.toLowerCase().includes(q)
+    );
+  }, [ticketsPendientes, busquedaTicket]);
 
   const categorias = useMemo(() => {
     const unicas = Array.from(new Set(productos.map((p) => p.categoria))).sort();
@@ -198,10 +274,7 @@ export default function PuntoDeVentaPage() {
           if (item.producto.id !== productoId) return item;
           const nueva = item.cantidad + delta;
           if (nueva <= 0) return null;
-          if (
-            item.producto.disponible !== null &&
-            nueva > item.producto.disponible
-          ) {
+          if (item.producto.disponible !== null && nueva > item.producto.disponible) {
             setError(
               `Máximo ${item.producto.disponible} unidades disponibles de "${item.producto.nombre}".`
             );
@@ -275,8 +348,22 @@ export default function PuntoDeVentaPage() {
         throw new Error(data.error || "No se pudo completar el cobro.");
       }
 
+      // Marcar como facturados los tickets web incluidos en esta orden
+      if (ticketsCargadosIds.length > 0) {
+        await Promise.all(
+          ticketsCargadosIds.map((tId) =>
+            fetch("/api/tickets", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: tId, accion: "marcar_facturado" }),
+            })
+          )
+        );
+      }
+
       setFacturaEmitida(data.factura);
       setCarrito([]);
+      setTicketsCargadosIds([]);
       setDescuentoPorcentaje("0");
       setMontoRecibidoDolares("");
       setNumeroTarjeta(TARJETA_APROBADA_PRUEBA);
@@ -377,7 +464,6 @@ export default function PuntoDeVentaPage() {
                               <IceCream className="w-10 h-10 text-[#D9C090]" />
                             )}
 
-                            {/* Etiqueta de disponibilidad en esquina superior derecha */}
                             <span
                               className={`absolute top-2 right-2 z-10 px-2.5 py-0.5 rounded-full text-[11px] font-bold shadow-sm ${
                                 agotado
@@ -443,20 +529,35 @@ export default function PuntoDeVentaPage() {
 
           {/* COLUMNA DERECHA: RESUMEN DE CAJA Y COBRO */}
           <div className="lg:col-span-4 bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-5 shadow-sm space-y-4">
-            <div className="flex items-center justify-between border-b border-[#D9C090] pb-3">
+            <div className="flex items-center justify-between gap-2 border-b border-[#D9C090] pb-3">
               <h2 className="font-marca text-lg text-[#61340E] flex items-center gap-2">
                 <ShoppingBag className="w-5 h-5 text-[#BB1F34]" />
                 Orden Actual
               </h2>
-              {carrito.length > 0 && (
+
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setCarrito([])}
-                  className="text-xs font-bold text-[#BB1F34] hover:underline cursor-pointer"
+                  onClick={abrirModalTickets}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#FBD356] hover:bg-[#FBD356]/80 text-[#61340E] text-xs font-bold transition-colors cursor-pointer"
                 >
-                  Vaciar
+                  <Ticket className="w-3.5 h-3.5 text-[#BB1F34]" />
+                  Cargar Ticket
                 </button>
-              )}
+
+                {carrito.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCarrito([]);
+                      setTicketsCargadosIds([]);
+                    }}
+                    className="text-xs font-bold text-[#BB1F34] hover:underline cursor-pointer"
+                  >
+                    Vaciar
+                  </button>
+                )}
+              </div>
             </div>
 
             {error && (
@@ -468,7 +569,7 @@ export default function PuntoDeVentaPage() {
 
             {carrito.length === 0 ? (
               <p className="text-xs text-[#875C38] text-center py-6">
-                Selecciona productos del menú para iniciar una venta.
+                Selecciona productos del menú o carga un ticket web para iniciar una venta.
               </p>
             ) : (
               <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
@@ -478,7 +579,9 @@ export default function PuntoDeVentaPage() {
                     className="p-2.5 rounded-2xl bg-[#FAF6EE] border border-[#D9C090] flex items-center justify-between gap-2 text-xs"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="font-bold text-[#61340E] truncate">{item.producto.nombre}</p>
+                      <p className="font-bold text-[#61340E] leading-snug">
+                        {item.producto.nombre}
+                      </p>
                       <p className="text-[#875C38]">
                         ${((item.producto.precio_centavos * item.cantidad) / 100).toFixed(2)}
                       </p>
@@ -554,7 +657,7 @@ export default function PuntoDeVentaPage() {
                 </div>
               </div>
 
-              {/* Datos de Facturación (sin campo de ciudad) */}
+              {/* Datos de Facturación */}
               <div className="space-y-2">
                 <span className="text-xs font-bold text-[#61340E] flex items-center gap-1">
                   <UserCheck className="w-3.5 h-3.5 text-[#BB1F34]" /> Datos de Factura
@@ -745,6 +848,94 @@ export default function PuntoDeVentaPage() {
           </div>
         </div>
       </div>
+
+      {/* MODAL CARGAR TICKET WEB (ORDENADOS DE MÁS RECIENTE A MENOS RECIENTE) */}
+      {modalTicketsAbierto && (
+        <div className="fixed inset-0 z-50 bg-[#61340E]/45 backdrop-blur-xs flex items-center justify-center p-4 print:hidden">
+          <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl max-w-lg w-full max-h-[85vh] flex flex-col p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[#D9C090] pb-3">
+              <div>
+                <h2 className="font-marca text-xl text-[#61340E] flex items-center gap-2">
+                  <Ticket className="w-5 h-5 text-[#BB1F34]" />
+                  Tickets de Helados Personalizados
+                </h2>
+                <p className="text-xs text-[#875C38]">
+                  Ordenados del más reciente al menos reciente
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalTicketsAbierto(false)}
+                className="p-1.5 rounded-xl hover:bg-[#FAF6EE] text-[#61340E] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#875C38] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={busquedaTicket}
+                onChange={(e) => setBusquedaTicket(e.target.value)}
+                placeholder="Buscar por código (ej. ROS-101) o nombre del cliente..."
+                className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-xs text-[#61340E]"
+              />
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
+              {cargandoTickets ? (
+                <p className="text-xs text-[#875C38] text-center py-8">
+                  Cargando tickets generados...
+                </p>
+              ) : ticketsFiltrados.length === 0 ? (
+                <p className="text-xs text-[#875C38] text-center py-8">
+                  No hay tickets pendientes con ese criterio.
+                </p>
+              ) : (
+                ticketsFiltrados.map((t) => (
+                  <div
+                    key={t.id}
+                    className="p-3.5 rounded-2xl bg-[#FAF6EE] border border-[#D9C090] flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#BB1F34] text-[#FFFFFF] font-mono text-xs font-bold">
+                          {t.codigo}
+                        </span>
+                        <span className="text-xs font-bold text-[#61340E] truncate">
+                          {t.cliente_nombre}
+                        </span>
+                        <span className="text-[10px] text-[#875C38] ml-auto">
+                          {t.creado_en}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-[#61340E] leading-snug">
+                        {t.base_nombre}:{" "}
+                        <strong>{t.sabores.join(", ")}</strong>
+                        {t.toppings.length > 0 ? ` + ${t.toppings.join(", ")}` : ""}
+                      </p>
+
+                      <p className="font-marca text-sm text-[#BB1F34]">
+                        ${(t.total_centavos / 100).toFixed(2)}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => cargarTicketEnOrden(t)}
+                      className="px-3.5 py-2 rounded-xl bg-[#61340E] hover:bg-[#BB1F34] text-[#FFFFFF] text-xs font-bold shrink-0 transition-colors cursor-pointer"
+                    >
+                      Cargar en Caja
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL ¡FACTURA EMITIDA! CON BOTÓN IMPRIMIR FACTURA AL LADO DE CONTINUAR EN CAJA */}
       {facturaEmitida && (
