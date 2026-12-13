@@ -1,4 +1,4 @@
-# La Rosinelda — Plataforma Web Promocional y Sistema de Gestión POS
+# Rosinelda — Plataforma Web Promocional y Sistema de Gestión POS
 
 * **URL de producción en Vercel:** `https://rosinelda-vibethon-nu.vercel.app/`
 * **Repositorio público en GitHub:** `https://github.com/valeperezzz/rosinelda-vibethon.git`
@@ -7,7 +7,7 @@
 
 ## 1. Descripción del Proyecto
 
-**La Rosinelda** es una aplicación web integral desarrollada para la tradicional heladería, frutería y cafetería artesanal fundada en **Ibarra, Ecuador, en 1988**. El sistema conecta en una sola plataforma la vitrina digital interactiva para los visitantes con la operación interna de punto de venta (POS), facturación, recetas y control de inventario en tiempo real.
+**Rosinelda** es una aplicación web integral desarrollada para la tradicional heladería, frutería y cafetería artesanal fundada en **Ibarra, Ecuador, en 1988**. El sistema conecta en una sola plataforma la vitrina digital interactiva para los visitantes con la operación interna de punto de venta (POS), facturación, recetas y control de inventario en tiempo real.
 
 A través del portal público, los clientes pueden explorar el menú en formato revista, revisar promociones vigentes y armar su propio helado de paila paso a paso para obtener un código de ticket digital. En el panel administrativo, el personal de caja recibe esos tickets, los carga al punto de venta con vinculación automática de insumos, emite facturas y mantiene actualizado el stock de bodega sin procesos manuales duplicados.
 
