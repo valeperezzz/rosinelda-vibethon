@@ -2,6 +2,74 @@ import { NextResponse } from "next/server";
 import { getDb, initSchema } from "@/lib/db";
 import { obtenerSesionActual } from "@/lib/auth";
 
+function normalizarTexto(texto: string): string {
+  return texto
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const PALABRAS_IGNORAR = new Set([
+  "de",
+  "del",
+  "la",
+  "el",
+  "y",
+  "en",
+  "con",
+  "sin",
+  "artesanal",
+  "especial",
+  "clasico",
+  "tradicional",
+  "natural",
+  "fresca",
+  "fresco",
+  "silvestre",
+  "ibarena",
+  "ibarrena",
+  "andino",
+  "tierno",
+  "crujiente",
+  "picada",
+  "doble",
+  "helado",
+  "paila",
+  "rosinelda",
+]);
+
+function extraerPalabrasClave(nombreItem: string): string[] {
+  const norm = normalizarTexto(nombreItem);
+  return norm
+    .split(" ")
+    .filter((p) => p.length >= 3 && !PALABRAS_IGNORAR.has(p));
+}
+
+function calcularCantidadPorUnidad(
+  unidad: string,
+  tipoElemento: "base" | "sabor" | "topping",
+  repeticiones: number
+): number {
+  const u = normalizarTexto(unidad);
+
+  if (u === "g" || u === "gr" || u === "gramo" || u === "gramos" || u === "ml" || u === "cc") {
+    if (tipoElemento === "sabor") return 100 * repeticiones;
+    if (tipoElemento === "topping") return 25 * repeticiones;
+    return 1 * repeticiones;
+  }
+
+  if (u === "kg" || u === "kilogramo" || u === "l" || u === "lt" || u === "litro" || u === "litros") {
+    if (tipoElemento === "sabor") return Number((0.1 * repeticiones).toFixed(3));
+    if (tipoElemento === "topping") return Number((0.025 * repeticiones).toFixed(3));
+    return 1 * repeticiones;
+  }
+
+  return 1 * repeticiones;
+}
+
 async function asegurarTablaTickets() {
   await initSchema();
   const db = getDb();
@@ -163,7 +231,7 @@ export async function POST(request: Request) {
   }
 }
 
-// PATCH: Cargar ticket en caja (POS) o marcarlo como facturado
+// PATCH: Cargar ticket en caja (POS) vinculando insumos en recetas, o marcarlo como facturado
 export async function PATCH(request: Request) {
   try {
     const sesion = await obtenerSesionActual();
@@ -197,6 +265,20 @@ export async function PATCH(request: Request) {
         );
       }
 
+      const baseNombre = String(row.base_nombre || "");
+      let sabores: string[] = [];
+      let toppings: string[] = [];
+      try {
+        sabores = JSON.parse(String(row.sabores_json || "[]"));
+      } catch {
+        sabores = [];
+      }
+      try {
+        toppings = JSON.parse(String(row.toppings_json || "[]"));
+      } catch {
+        toppings = [];
+      }
+
       let productoPosId =
         row.producto_pos_id !== null ? Number(row.producto_pos_id) : 0;
 
@@ -227,6 +309,125 @@ export async function PATCH(request: Request) {
         });
       }
 
+      // 1. Consultar catálogo actual de insumos para vincular la receta del ticket
+      const insumosRes = await db.execute(
+        "SELECT id, nombre, unidad, stock_actual FROM insumos"
+      );
+      const catalogoInsumos = insumosRes.rows.map((ins) => ({
+        id: Number(ins.id),
+        nombre: String(ins.nombre || ""),
+        nombreNorm: normalizarTexto(String(ins.nombre || "")),
+        unidad: String(ins.unidad || "unidad"),
+        stock_actual: Number(ins.stock_actual || 0),
+      }));
+
+      const buscarInsumoCoincidente = (
+        nombreComponente: string,
+        tipo: "base" | "sabor" | "topping"
+      ) => {
+        const claves = extraerPalabrasClave(nombreComponente);
+        if (claves.length === 0) return null;
+
+        // Priorizar insumos cuyo nombre incluya palabra clave y corresponda al tipo
+        let mejorMatch = null;
+        let mejorPuntaje = 0;
+
+        for (const ins of catalogoInsumos) {
+          let puntaje = 0;
+          for (const clave of claves) {
+            if (ins.nombreNorm.includes(clave)) {
+              puntaje += 10;
+            }
+          }
+          if (puntaje === 0) continue;
+
+          if (tipo === "sabor" && ins.nombreNorm.includes("helado")) {
+            puntaje += 5;
+          }
+          if (tipo === "topping" && ins.nombreNorm.includes("helado")) {
+            puntaje -= 3;
+          }
+
+          if (puntaje > mejorPuntaje) {
+            mejorPuntaje = puntaje;
+            mejorMatch = ins;
+          }
+        }
+
+        return mejorMatch;
+      };
+
+      // Agrupar componentes del ticket con su conteo
+      const componentes: {
+        nombre: string;
+        tipo: "base" | "sabor" | "topping";
+        cantidad: number;
+      }[] = [{ nombre: baseNombre, tipo: "base", cantidad: 1 }];
+
+      const conteoSabores = new Map<string, number>();
+      for (const s of sabores) {
+        conteoSabores.set(s, (conteoSabores.get(s) || 0) + 1);
+      }
+      for (const [sabor, cant] of conteoSabores.entries()) {
+        componentes.push({ nombre: sabor, tipo: "sabor", cantidad: cant });
+      }
+
+      for (const top of toppings) {
+        componentes.push({ nombre: top, tipo: "topping", cantidad: 1 });
+      }
+
+      // Acumular cantidades requeridas por insumo_id
+      const recetaAcumulada = new Map<
+        number,
+        { cantidad_requerida: number; stock_actual: number }
+      >();
+
+      for (const comp of componentes) {
+        const insumoMatch = buscarInsumoCoincidente(comp.nombre, comp.tipo);
+        if (!insumoMatch) continue;
+
+        const req = calcularCantidadPorUnidad(
+          insumoMatch.unidad,
+          comp.tipo,
+          comp.cantidad
+        );
+        const previo = recetaAcumulada.get(insumoMatch.id);
+        if (previo) {
+          previo.cantidad_requerida = Number(
+            (previo.cantidad_requerida + req).toFixed(3)
+          );
+        } else {
+          recetaAcumulada.set(insumoMatch.id, {
+            cantidad_requerida: req,
+            stock_actual: insumoMatch.stock_actual,
+          });
+        }
+      }
+
+      // Reemplazar filas en tabla recetas para este producto_pos_id
+      await db.execute({
+        sql: "DELETE FROM recetas WHERE producto_id = ?",
+        args: [productoPosId],
+      });
+
+      let disponibleCalculado: number | null = null;
+      if (recetaAcumulada.size > 0) {
+        const limites: number[] = [];
+        for (const [insumoId, info] of recetaAcumulada.entries()) {
+          await db.execute({
+            sql: `INSERT INTO recetas (producto_id, insumo_id, cantidad_requerida)
+                  VALUES (?, ?, ?)`,
+            args: [productoPosId, insumoId, info.cantidad_requerida],
+          });
+          limites.push(
+            info.cantidad_requerida > 0
+              ? Math.floor(info.stock_actual / info.cantidad_requerida)
+              : 0
+          );
+        }
+        disponibleCalculado = Math.max(0, Math.min(...limites));
+      }
+
       return NextResponse.json({
         ok: true,
         producto_pos: {
@@ -237,7 +438,7 @@ export async function PATCH(request: Request) {
           precio_centavos: Number(row.total_centavos),
           imagen_url: "",
           activo: true,
-          disponible: 1,
+          disponible: disponibleCalculado,
         },
         ticket: {
           id: ticketId,

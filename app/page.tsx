@@ -10,8 +10,6 @@ import {
   ChevronRight,
   MapPin,
   Clock,
-  Volume2,
-  VolumeX,
   Check,
   Ticket,
   Copy,
@@ -111,18 +109,18 @@ const GOOGLE_MAPS_URL = "https://maps.app.goo.gl/kfYnfoKdhmZSg8jk8";
 const REDES_SOCIALES = [
   {
     nombre: "Instagram",
-    usuario: "@larosineldah",
-    href: "https://www.instagram.com/explore/tags/larosinelda/",
+    usuario: "@rosinelda_ec",
+    href: "https://www.instagram.com/rosinelda_ec?bqrl=MW54aWJpMmhhYmJneA==",
   },
   {
     nombre: "Facebook",
-    usuario: "Heladería La Rosinelda",
-    href: "https://www.facebook.com/search/top?q=Heladeria%20La%20Rosineldah%20Ibarra",
+    usuario: "La Rosinelda",
+    href: "https://www.facebook.com/share/1SJPu6xpKu/",
   },
   {
     nombre: "TripAdvisor",
-    usuario: "La Rosinelda • Ibarra",
-    href: "https://www.tripadvisor.es/Search?q=La%20Rosineldah%20Ibarra",
+    usuario: "Rosinelda • Ibarra",
+    href: "https://www.tripadvisor.es/Restaurant_Review-g312858-d10116301-Reviews-Rosinelda-Ibarra_Imbabura_Province.html",
   },
 ];
 
@@ -132,7 +130,7 @@ function verificarEstadoAbiertoEcuador(): { abierto: boolean; texto: string } {
   const abierto = hora >= 9 && hora < 19;
   return abierto
     ? { abierto: true, texto: "Abierto ahora • Cierra a las 19:00" }
-    : { abierto: false, texto: "Cerrado ahora • Abre hoy/mañana a las 09:00" };
+    : { abierto: false, texto: "Cerrado ahora • Abre de 09:00 a 19:00" };
 }
 
 export default function SitioPublicoPage() {
@@ -140,8 +138,14 @@ export default function SitioPublicoPage() {
   const [promociones, setPromociones] = useState<PromocionPublica[]>([]);
   const [cargando, setCargando] = useState(true);
 
-  // Control de audio del video hero
-  const [silenciado, setSilenciado] = useState(true);
+  // Estado del horario evaluado únicamente en el cliente
+  const [estadoHorario, setEstadoHorario] = useState<{
+    abierto: boolean;
+    texto: string;
+  } | null>(null);
+
+  // Carrusel interactivo de promociones (una por una)
+  const [indicePromo, setIndicePromo] = useState(0);
 
   // Estado del Menú Revista
   const [categoriaRevista, setCategoriaRevista] = useState("Todas");
@@ -149,7 +153,8 @@ export default function SitioPublicoPage() {
   const [animandoGiro, setAnimandoGiro] = useState<"adelante" | "atras" | null>(null);
   const [imagenesFallidas, setImagenesFallidas] = useState<Record<number, boolean>>({});
 
-  // Estado de "Construye tu propio helado"
+  // Estado paso a paso de "Construye tu propio helado"
+  const [pasoConstructor, setPasoConstructor] = useState<1 | 2 | 3>(1);
   const [baseSeleccionadaId, setBaseSeleccionadaId] = useState("vaso");
   const [saboresElegidos, setSaboresElegidos] = useState<string[]>([
     "Mora Silvestre",
@@ -164,16 +169,9 @@ export default function SitioPublicoPage() {
   const [ticketGenerado, setTicketGenerado] = useState<TicketGenerado | null>(null);
   const [codigoCopiado, setCodigoCopiado] = useState(false);
 
-  const [estadoHorario, setEstadoHorario] = useState<{
-      abierto: boolean;
-      texto: string;
-    } | null>(null);
-
-    useEffect(() => {
-      setEstadoHorario(verificarEstadoAbiertoEcuador());
-    }, []);
-
   useEffect(() => {
+    setEstadoHorario(verificarEstadoAbiertoEcuador());
+
     const cargarContenido = async () => {
       try {
         const [prodRes, promoRes] = await Promise.all([
@@ -184,7 +182,7 @@ export default function SitioPublicoPage() {
         if (prodRes.ok) {
           const prodData = await prodRes.json();
           const activos = (prodData.productos || []).filter(
-            (p: ProductoPublico) => p.activo
+            (p: ProductoPublico) => p.activo && !p.nombre.startsWith("Ticket ROS-")
           );
           setProductos(activos);
         }
@@ -205,6 +203,11 @@ export default function SitioPublicoPage() {
 
     cargarContenido();
   }, []);
+
+  // Promoción activa en el carrusel 1 a 1
+  const promoSeguraIdx =
+    promociones.length > 0 ? Math.min(indicePromo, promociones.length - 1) : 0;
+  const promoActual = promociones[promoSeguraIdx] || null;
 
   // Categorías y paginación tipo revista (2 productos por pliego en escritorio)
   const categoriasRevista = useMemo(() => {
@@ -280,6 +283,25 @@ export default function SitioPublicoPage() {
     return baseActual.precioCentavos + sumaToppings;
   }, [baseActual, toppingsElegidos]);
 
+  const avanzarPasoConstructor = () => {
+    setErrorConstructor("");
+    if (pasoConstructor === 1) {
+      setPasoConstructor(2);
+    } else if (pasoConstructor === 2) {
+      if (saboresElegidos.length === 0) {
+        setErrorConstructor("Elige al menos un sabor de paila antes de continuar.");
+        return;
+      }
+      setPasoConstructor(3);
+    }
+  };
+
+  const retrocederPasoConstructor = () => {
+    setErrorConstructor("");
+    if (pasoConstructor === 3) setPasoConstructor(2);
+    else if (pasoConstructor === 2) setPasoConstructor(1);
+  };
+
   const generarTicketParaCaja = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saboresElegidos.length === 0) {
@@ -349,7 +371,7 @@ export default function SitioPublicoPage() {
 
     return (
       <article className="bg-[#FAF6EE] rounded-2xl border border-[#D9C090] overflow-hidden shadow-sm flex flex-col justify-between min-h-[470px]">
-        {/* Foto vertical limpia arriba */}
+        {/* Foto vertical arriba */}
         <div className="relative aspect-[3/4] w-full max-h-80 bg-gradient-to-br from-[#FBD356]/35 via-[#FAF6EE] to-[#7DCBE3]/30 overflow-hidden flex items-center justify-center">
           {tieneImagenValida ? (
             <img
@@ -410,95 +432,114 @@ export default function SitioPublicoPage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF6EE] text-[#61340E]">
-      {/* BARRA DE NAVEGACIÓN SUPERIOR */}
-      <header className="sticky top-0 z-40 bg-[#FFFFFF]/95 backdrop-blur-md border-b-2 border-[#D9C090]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-3">
-            <img
-              src="/rosinelda-logo.svg"
-              alt="Logo La Rosinelda"
-              className="h-10 w-auto object-contain"
-            />
-            <div className="leading-tight">
-              <span className="font-marca text-lg text-[#61340E] block">
+      {/* MENÚ SUPERIOR PROLIJO Y LLAMATIVO */}
+      <header className="sticky top-0 z-40 bg-[#FFFFFF]/95 backdrop-blur-md border-b-2 border-[#D9C090] shadow-xs">
+        <div className="h-1 w-full bg-gradient-to-r from-[#BB1F34] via-[#FBD356] to-[#7DCBE3]" />
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-18 py-2.5 flex items-center justify-between gap-4">
+          <Link href="/" className="flex items-center gap-3 group">
+            <div className="w-11 h-11 rounded-2xl bg-[#FAF6EE] border border-[#D9C090] p-1 flex items-center justify-center shadow-2xs group-hover:border-[#BB1F34] transition-colors">
+              <img
+                src="/rosinelda-logo.svg"
+                alt="Logo La Rosinelda"
+                className="h-9 w-auto object-contain"
+              />
+            </div>
+            <div className="flex flex-col justify-center">
+              <span className="font-marca text-xl text-[#61340E] leading-none">
                 La Rosinelda
               </span>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#BB1F34]">
+              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#BB1F34] leading-none mt-1">
                 Desde 1988 • Ibarra
               </span>
             </div>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-6 text-xs font-bold text-[#61340E]">
-            <a href="#menu-revista" className="hover:text-[#BB1F34] transition-colors">
+          <nav className="hidden md:flex items-center gap-1.5 bg-[#FAF6EE] px-2 py-1.5 rounded-full border border-[#D9C090]/80">
+            <a
+              href="#menu-revista"
+              className="px-3.5 py-1.5 rounded-full text-xs font-bold text-[#61340E] hover:bg-[#FBD356] transition-colors"
+            >
               Menú Revista
             </a>
             <a
               href="#construye-helado"
-              className="hover:text-[#BB1F34] transition-colors"
+              className="px-3.5 py-1.5 rounded-full text-xs font-bold text-[#61340E] hover:bg-[#FBD356] transition-colors"
             >
               Construye tu Helado
             </a>
             {promociones.length > 0 && (
-              <a href="#promociones" className="hover:text-[#BB1F34] transition-colors">
+              <a
+                href="#promociones"
+                className="px-3.5 py-1.5 rounded-full text-xs font-bold text-[#61340E] hover:bg-[#FBD356] transition-colors"
+              >
                 Promociones
               </a>
             )}
-            <a href="#sobre-nosotros" className="hover:text-[#BB1F34] transition-colors">
+            <a
+              href="#sobre-nosotros"
+              className="px-3.5 py-1.5 rounded-full text-xs font-bold text-[#61340E] hover:bg-[#FBD356] transition-colors"
+            >
               Sobre Nosotros
             </a>
-            <a href="#como-llegar" className="hover:text-[#BB1F34] transition-colors">
+            <a
+              href="#como-llegar"
+              className="px-3.5 py-1.5 rounded-full text-xs font-bold text-[#61340E] hover:bg-[#FBD356] transition-colors"
+            >
               Cómo Llegar
             </a>
           </nav>
 
           <Link
             href="/login"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FAF6EE] hover:bg-[#FBD356] border border-[#D9C090] text-xs font-bold text-[#61340E] transition-colors"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#61340E] hover:bg-[#BB1F34] text-xs font-bold text-[#FFFFFF] shadow-2xs transition-colors"
           >
-            <LogIn className="w-3.5 h-3.5 text-[#BB1F34]" />
+            <LogIn className="w-3.5 h-3.5 text-[#FBD356]" />
             <span>Personal</span>
           </Link>
         </div>
       </header>
 
-      {/* 1. HERO CON VIDEO HORIZONTAL DE PRIMERA IMPRESIÓN */}
-      <section className="relative overflow-hidden bg-[#61340E] text-[#FFFFFF]">
-        {/* Video horizontal en bucle */}
-        <video
-          src="/videos/video-horizontal.mp4"
-          autoPlay
-          muted={silenciado}
-          loop
-          playsInline
-          preload="metadata"
-          className="absolute inset-0 w-full h-full object-cover opacity-55"
-        />
+      {/* 1. VIDEO HORIZONTAL 100 % NÍTIDO Y SIN SONIDO + BLOQUE EDITORIAL DEBAJO */}
+      <section className="w-full bg-[#FAF6EE]">
+        {/* Video panorámico completamente nítido sin texto encima */}
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6">
+          <div className="relative w-full aspect-video max-h-[540px] rounded-3xl overflow-hidden border-2 border-[#D9C090] bg-[#61340E] shadow-lg">
+            <video
+              src="/videos/video-horizontal.mp4"
+              autoPlay
+              muted
+              loop
+              playsInline
+              preload="metadata"
+              className="w-full h-full object-cover"
+            />
+          </div>
+        </div>
 
-        {/* Degradado cálido de marca para contraste perfecto */}
-        <div className="absolute inset-0 bg-gradient-to-r from-[#61340E]/90 via-[#61340E]/70 to-[#61340E]/45" />
+        {/* Cuadros de texto y botones debajo del video */}
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-4">
+          <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-6 sm:p-9 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="max-w-2xl space-y-3">
+              <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold uppercase tracking-wide">
+                <Sparkles className="w-3.5 h-3.5 text-[#BB1F34]" />
+                Heladería • Frutería • Cafetería
+              </span>
 
-        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-20 md:py-28">
-          <div className="max-w-2xl space-y-5">
-            <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold uppercase tracking-wide shadow-sm">
-              <Sparkles className="w-3.5 h-3.5 text-[#BB1F34]" />
-              Heladería • Frutería • Cafetería
-            </span>
+              <h1 className="font-marca text-3xl sm:text-4xl md:text-5xl leading-tight text-[#61340E]">
+                El sabor auténtico de Ibarra desde 1988
+              </h1>
 
-            <h1 className="font-marca text-4xl sm:text-5xl md:text-6xl leading-tight text-[#FFFFFF]">
-              El sabor auténtico de Ibarra desde 1988
-            </h1>
+              <p className="text-sm sm:text-base text-[#875C38] leading-relaxed">
+                Helado de paila batido artesanalmente con frutas 100 % naturales,
+                copas especiales, granizados ibarreños y café recién pasado para
+                disfrutar en familia.
+              </p>
+            </div>
 
-            <p className="text-base sm:text-lg text-[#FAF6EE]/95 leading-relaxed">
-              Helado de paila batido artesanalmente con frutas 100 % naturales,
-              copas especiales, granizados ibarreños y café recién pasado para
-              disfrutar en familia.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3 pt-2">
+            <div className="flex flex-col sm:flex-row lg:flex-col gap-3 shrink-0">
               <a
                 href="#menu-revista"
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#BB1F34] hover:bg-[#FBD356] text-[#FFFFFF] hover:text-[#61340E] font-bold text-sm shadow-lg transition-all"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-[#BB1F34] hover:bg-[#61340E] text-[#FFFFFF] font-bold text-sm shadow-sm transition-colors"
               >
                 <BookOpen className="w-4 h-4" />
                 Explorar Menú Revista
@@ -506,39 +547,20 @@ export default function SitioPublicoPage() {
 
               <a
                 href="#construye-helado"
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#FFFFFF]/95 hover:bg-[#7DCBE3] text-[#61340E] font-bold text-sm shadow-lg transition-all"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-[#FAF6EE] hover:bg-[#FBD356] border-2 border-[#D9C090] text-[#61340E] font-bold text-sm transition-colors"
               >
                 <IceCream className="w-4 h-4 text-[#BB1F34]" />
                 Construye tu Propio Helado
               </a>
             </div>
           </div>
-
-          {/* Botón discreto de audio para el video */}
-          <button
-            type="button"
-            onClick={() => setSilenciado((s) => !s)}
-            className="mt-8 sm:mt-0 sm:absolute sm:bottom-6 sm:right-6 inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#61340E]/80 hover:bg-[#61340E] border border-[#D9C090]/50 text-xs font-bold text-[#FAF6EE] backdrop-blur-xs cursor-pointer"
-          >
-            {silenciado ? (
-              <>
-                <VolumeX className="w-4 h-4 text-[#FBD356]" />
-                Activar sonido
-              </>
-            ) : (
-              <>
-                <Volume2 className="w-4 h-4 text-[#7DCBE3]" />
-                Silenciar video
-              </>
-            )}
-          </button>
         </div>
       </section>
 
-      {/* 2. PROMOCIONES ACTIVAS */}
-      {promociones.length > 0 && (
-        <section id="promociones" className="max-w-6xl mx-auto px-4 sm:px-6 pt-14">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
+      {/* 2. PROMOCIONES ACTIVAS (INTERACTIVO UNA POR UNA CON FLECHAS) */}
+      {promociones.length > 0 && promoActual && (
+        <section id="promociones" className="max-w-6xl mx-auto px-4 sm:px-6 pt-12">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
             <div>
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#BB1F34]/10 text-[#BB1F34] text-xs font-bold uppercase">
                 <Tag className="w-3.5 h-3.5" /> Antojos de Temporada
@@ -547,38 +569,79 @@ export default function SitioPublicoPage() {
                 Promociones Especiales
               </h2>
             </div>
-            <p className="text-xs text-[#875C38]">
-              Disponibles directamente en nuestro local de Ibarra
-            </p>
+            <span className="text-xs font-bold text-[#875C38]">
+              Promoción {promoSeguraIdx + 1} de {promociones.length}
+            </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {promociones.map((promo) => (
-              <div
-                key={promo.id}
-                className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-6 shadow-xs flex flex-col justify-between hover:border-[#BB1F34] transition-colors"
+          <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-6 sm:p-8 shadow-sm">
+            <div className="flex items-center justify-between gap-4">
+              <button
+                type="button"
+                onClick={() =>
+                  setIndicePromo((prev) =>
+                    prev <= 0 ? promociones.length - 1 : prev - 1
+                  )
+                }
+                aria-label="Promoción anterior"
+                className="w-11 h-11 rounded-2xl bg-[#FAF6EE] hover:bg-[#FBD356] border border-[#D9C090] flex items-center justify-center text-[#61340E] shrink-0 transition-colors cursor-pointer"
               >
-                <div className="space-y-3">
-                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold">
-                    <Sparkles className="w-3.5 h-3.5 text-[#BB1F34]" />
-                    {promo.etiqueta}
-                  </span>
-                  <h3 className="font-marca text-xl text-[#61340E] leading-snug">
-                    {promo.titulo}
-                  </h3>
-                  <p className="text-xs text-[#875C38] leading-relaxed">
-                    {promo.descripcion}
-                  </p>
-                </div>
+                <ChevronLeft className="w-5 h-5" />
+              </button>
 
-                {promo.vigencia && (
-                  <div className="mt-4 pt-3 border-t border-[#D9C090]/60 flex items-center gap-1.5 text-xs font-bold text-[#BB1F34]">
-                    <Calendar className="w-3.5 h-3.5 shrink-0" />
-                    <span>{promo.vigencia}</span>
+              <div className="flex-1 max-w-2xl mx-auto text-center space-y-3 py-2">
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold">
+                  <Sparkles className="w-3.5 h-3.5 text-[#BB1F34]" />
+                  {promoActual.etiqueta}
+                </span>
+
+                <h3 className="font-marca text-2xl sm:text-3xl text-[#61340E] leading-snug">
+                  {promoActual.titulo}
+                </h3>
+
+                <p className="text-sm text-[#875C38] leading-relaxed">
+                  {promoActual.descripcion}
+                </p>
+
+                {promoActual.vigencia && (
+                  <div className="pt-1 inline-flex items-center gap-1.5 text-xs font-bold text-[#BB1F34]">
+                    <Calendar className="w-4 h-4 shrink-0" />
+                    <span>{promoActual.vigencia}</span>
                   </div>
                 )}
               </div>
-            ))}
+
+              <button
+                type="button"
+                onClick={() =>
+                  setIndicePromo((prev) =>
+                    prev >= promociones.length - 1 ? 0 : prev + 1
+                  )
+                }
+                aria-label="Siguiente promoción"
+                className="w-11 h-11 rounded-2xl bg-[#61340E] hover:bg-[#BB1F34] text-[#FFFFFF] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </div>
+
+            {promociones.length > 1 && (
+              <div className="flex items-center justify-center gap-2 mt-5 pt-4 border-t border-[#D9C090]/60">
+                {promociones.map((p, idx) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setIndicePromo(idx)}
+                    aria-label={`Ver promoción ${idx + 1}`}
+                    className={`h-2.5 rounded-full transition-all cursor-pointer ${
+                      idx === promoSeguraIdx
+                        ? "w-8 bg-[#BB1F34]"
+                        : "w-2.5 bg-[#D9C090] hover:bg-[#875C38]"
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -630,10 +693,7 @@ export default function SitioPublicoPage() {
               No hay productos disponibles en esta categoría por el momento.
             </p>
           ) : (
-            <div
-              className="relative"
-              style={{ perspective: "1800px" }}
-            >
+            <div className="relative" style={{ perspective: "1800px" }}>
               <div
                 className={`grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6 transition-all duration-300 ease-out origin-center ${
                   animandoGiro === "adelante"
@@ -643,10 +703,8 @@ export default function SitioPublicoPage() {
                       : "opacity-100 scale-100"
                 }`}
               >
-                {/* Página Izquierda */}
                 {renderPaginaProductoRevista(productoIzquierda, pliegoActual * 2 + 1)}
 
-                {/* Página Derecha (siempre visible en escritorio, o cuando hay segundo producto) */}
                 <div className={productoDerecha ? "block" : "hidden md:block"}>
                   {renderPaginaProductoRevista(productoDerecha, pliegoActual * 2 + 2)}
                 </div>
@@ -695,10 +753,10 @@ export default function SitioPublicoPage() {
         </div>
       </section>
 
-      {/* 4. CONSTRUYE TU PROPIO HELADO (TICKET PARA CAJA) */}
+      {/* 4. CONSTRUYE TU PROPIO HELADO (SECCIÓN POR SECCIÓN CON FLECHAS) */}
       <section id="construye-helado" className="max-w-6xl mx-auto px-4 sm:px-6 pt-16">
         <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-6 sm:p-8 shadow-sm">
-          <div className="max-w-2xl mb-8">
+          <div className="max-w-2xl mb-7">
             <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#7DCBE3]/35 text-[#61340E] text-xs font-bold uppercase">
               <IceCream className="w-3.5 h-3.5 text-[#BB1F34]" /> Experiencia Interactiva
             </span>
@@ -706,135 +764,194 @@ export default function SitioPublicoPage() {
               Construye tu Propio Helado
             </h2>
             <p className="text-sm text-[#875C38] mt-1">
-              Combina tu envase favorito, sabores batidos en paila y toppings. Al finalizar recibirás un{" "}
-              <strong className="text-[#61340E]">código de ticket</strong> para presentarlo directamente en caja.
+              Avanza paso a paso para elegir tu envase, sabores batidos en paila y toppings. Al finalizar obtendrás un{" "}
+              <strong className="text-[#61340E]">código de ticket</strong> para presentarlo en caja.
             </p>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Pasos de selección */}
-            <div className="lg:col-span-7 space-y-6">
-              {/* Paso 1: Base */}
-              <div className="space-y-3">
-                <h3 className="font-marca text-lg text-[#61340E] flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-[#BB1F34] text-[#FFFFFF] text-xs flex items-center justify-center">
-                    1
-                  </span>
-                  Elige tu Base o Envase
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {BASES_HELADO.map((base) => {
-                    const seleccionada = base.id === baseSeleccionadaId;
-                    return (
-                      <button
-                        key={base.id}
-                        type="button"
-                        onClick={() => seleccionarBase(base.id)}
-                        className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer ${
-                          seleccionada
-                            ? "bg-[#FBD356]/30 border-[#BB1F34]"
-                            : "bg-[#FAF6EE] border-[#D9C090] hover:border-[#61340E]"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-sm text-[#61340E]">
-                            {base.nombre}
-                          </span>
-                          <span className="font-marca text-sm text-[#BB1F34]">
-                            ${(base.precioCentavos / 100).toFixed(2)}
-                          </span>
-                        </div>
-                        <p className="text-xs text-[#875C38] mt-0.5">{base.detalle}</p>
-                      </button>
-                    );
-                  })}
-                </div>
+            {/* Columna Izquierda: Paso activo con flechas */}
+            <div className="lg:col-span-7 bg-[#FAF6EE]/60 border border-[#D9C090] rounded-3xl p-5 sm:p-6 space-y-6">
+              {/* Indicador de pasos */}
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { num: 1, titulo: "1. Envase" },
+                    { num: 2, titulo: "2. Sabores" },
+                    { num: 3, titulo: "3. Toppings" },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.num}
+                    type="button"
+                    onClick={() => {
+                      if (st.num === 3 && saboresElegidos.length === 0) {
+                        setErrorConstructor(
+                          "Elige al menos un sabor de paila antes de pasar a toppings."
+                        );
+                        return;
+                      }
+                      setErrorConstructor("");
+                      setPasoConstructor(st.num);
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold text-center border transition-colors cursor-pointer ${
+                      pasoConstructor === st.num
+                        ? "bg-[#BB1F34] text-[#FFFFFF] border-[#BB1F34]"
+                        : pasoConstructor > st.num
+                          ? "bg-[#FBD356] text-[#61340E] border-[#FBD356]"
+                          : "bg-[#FFFFFF] text-[#875C38] border-[#D9C090]"
+                    }`}
+                  >
+                    {st.titulo}
+                  </button>
+                ))}
               </div>
 
-              {/* Paso 2: Sabores de Paila */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-marca text-lg text-[#61340E] flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-[#BB1F34] text-[#FFFFFF] text-xs flex items-center justify-center">
-                      2
-                    </span>
-                    Elige tus Sabores de Paila
+              {/* PASO 1: BASE O ENVASE */}
+              {pasoConstructor === 1 && (
+                <div className="space-y-3">
+                  <h3 className="font-marca text-xl text-[#61340E]">
+                    Paso 1: Elige tu Base o Envase
                   </h3>
-                  <span className="text-xs font-bold text-[#BB1F34]">
-                    {saboresElegidos.length} de {baseActual.bolitas}{" "}
-                    {baseActual.bolitas === 1 ? "bolita" : "bolitas"}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {SABORES_PAILA.map((sabor) => {
-                    const elegido = saboresElegidos.includes(sabor.nombre);
-                    return (
-                      <button
-                        key={sabor.id}
-                        type="button"
-                        onClick={() => toggleSabor(sabor.nombre)}
-                        className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
-                          elegido
-                            ? "bg-[#61340E] text-[#FFFFFF] border-[#61340E] shadow-xs"
-                            : "bg-[#FAF6EE] text-[#61340E] border-[#D9C090] hover:border-[#BB1F34]"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between mb-1.5">
-                          <span
-                            className="w-4 h-4 rounded-full border border-[#FFFFFF]/60"
-                            style={{ backgroundColor: sabor.color }}
-                          />
-                          {elegido && <Check className="w-4 h-4 text-[#FBD356]" />}
-                        </div>
-                        <p className="font-bold text-xs leading-snug">{sabor.nombre}</p>
-                        <p
-                          className={`text-[10px] mt-0.5 ${
-                            elegido ? "text-[#FAF6EE]/80" : "text-[#875C38]"
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {BASES_HELADO.map((base) => {
+                      const seleccionada = base.id === baseSeleccionadaId;
+                      return (
+                        <button
+                          key={base.id}
+                          type="button"
+                          onClick={() => seleccionarBase(base.id)}
+                          className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                            seleccionada
+                              ? "bg-[#FBD356]/35 border-[#BB1F34] shadow-2xs"
+                              : "bg-[#FFFFFF] border-[#D9C090] hover:border-[#61340E]"
                           }`}
                         >
-                          {sabor.nota}
-                        </p>
-                      </button>
-                    );
-                  })}
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-sm text-[#61340E]">
+                              {base.nombre}
+                            </span>
+                            <span className="font-marca text-base text-[#BB1F34]">
+                              ${(base.precioCentavos / 100).toFixed(2)}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#875C38] mt-1">{base.detalle}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {/* Paso 3: Toppings */}
-              <div className="space-y-3">
-                <h3 className="font-marca text-lg text-[#61340E] flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-[#BB1F34] text-[#FFFFFF] text-xs flex items-center justify-center">
-                    3
-                  </span>
-                  Agrega Toppings y Fruta (Opcional)
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {TOPPINGS_EXTRAS.map((top) => {
-                    const elegido = toppingsElegidos.includes(top.nombre);
-                    return (
-                      <button
-                        key={top.id}
-                        type="button"
-                        onClick={() => toggleTopping(top.nombre)}
-                        className={`px-3.5 py-2.5 rounded-2xl border-2 flex items-center justify-between text-xs font-bold transition-all cursor-pointer ${
-                          elegido
-                            ? "bg-[#7DCBE3]/30 border-[#61340E] text-[#61340E]"
-                            : "bg-[#FAF6EE] border-[#D9C090] text-[#61340E] hover:border-[#BB1F34]"
-                        }`}
-                      >
-                        <span>{top.nombre}</span>
-                        <span className="text-[#BB1F34]">
-                          +${(top.precioCentavos / 100).toFixed(2)}
-                        </span>
-                      </button>
-                    );
-                  })}
+              {/* PASO 2: SABORES DE PAILA */}
+              {pasoConstructor === 2 && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-marca text-xl text-[#61340E]">
+                      Paso 2: Elige tus Sabores de Paila
+                    </h3>
+                    <span className="px-3 py-1 rounded-full bg-[#FBD356] text-xs font-bold text-[#61340E]">
+                      {saboresElegidos.length} de {baseActual.bolitas}{" "}
+                      {baseActual.bolitas === 1 ? "bolita" : "bolitas"}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {SABORES_PAILA.map((sabor) => {
+                      const elegido = saboresElegidos.includes(sabor.nombre);
+                      return (
+                        <button
+                          key={sabor.id}
+                          type="button"
+                          onClick={() => toggleSabor(sabor.nombre)}
+                          className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                            elegido
+                              ? "bg-[#61340E] text-[#FFFFFF] border-[#61340E] shadow-xs"
+                              : "bg-[#FFFFFF] text-[#61340E] border-[#D9C090] hover:border-[#BB1F34]"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-1.5">
+                            <span
+                              className="w-4 h-4 rounded-full border border-[#FFFFFF]/60"
+                              style={{ backgroundColor: sabor.color }}
+                            />
+                            {elegido && <Check className="w-4 h-4 text-[#FBD356]" />}
+                          </div>
+                          <p className="font-bold text-xs leading-snug">{sabor.nombre}</p>
+                          <p
+                            className={`text-[10px] mt-0.5 ${
+                              elegido ? "text-[#FAF6EE]/80" : "text-[#875C38]"
+                            }`}
+                          >
+                            {sabor.nota}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
+              )}
+
+              {/* PASO 3: TOPPINGS Y FRUTA */}
+              {pasoConstructor === 3 && (
+                <div className="space-y-3">
+                  <h3 className="font-marca text-xl text-[#61340E]">
+                    Paso 3: Agrega Toppings y Fruta (Opcional)
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {TOPPINGS_EXTRAS.map((top) => {
+                      const elegido = toppingsElegidos.includes(top.nombre);
+                      return (
+                        <button
+                          key={top.id}
+                          type="button"
+                          onClick={() => toggleTopping(top.nombre)}
+                          className={`px-3.5 py-3 rounded-2xl border-2 flex items-center justify-between text-xs font-bold transition-all cursor-pointer ${
+                            elegido
+                              ? "bg-[#7DCBE3]/35 border-[#61340E] text-[#61340E]"
+                              : "bg-[#FFFFFF] border-[#D9C090] text-[#61340E] hover:border-[#BB1F34]"
+                          }`}
+                        >
+                          <span>{top.nombre}</span>
+                          <span className="text-[#BB1F34]">
+                            +${(top.precioCentavos / 100).toFixed(2)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Flechas de navegación entre pasos */}
+              <div className="pt-4 border-t border-[#D9C090] flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  disabled={pasoConstructor === 1}
+                  onClick={retrocederPasoConstructor}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-[#FFFFFF] hover:bg-[#FBD356] border border-[#D9C090] text-xs font-bold text-[#61340E] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  Anterior
+                </button>
+
+                <span className="text-xs font-bold text-[#875C38]">
+                  Paso {pasoConstructor} de 3
+                </span>
+
+                <button
+                  type="button"
+                  disabled={pasoConstructor === 3}
+                  onClick={avanzarPasoConstructor}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-[#61340E] hover:bg-[#BB1F34] text-xs font-bold text-[#FFFFFF] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  Siguiente
+                  <ChevronRight className="w-4 h-4" />
+                </button>
               </div>
             </div>
 
-            {/* Resumen y Ticket Digital */}
+            {/* Columna Derecha: Resumen y Ticket Digital */}
             <div className="lg:col-span-5 bg-[#FAF6EE] border-2 border-[#D9C090] rounded-3xl p-6 space-y-5">
               <div className="flex items-center justify-between border-b border-[#D9C090] pb-3">
                 <h3 className="font-marca text-xl text-[#61340E]">Tu Creación</h3>
@@ -918,7 +1035,6 @@ export default function SitioPublicoPage() {
                 </button>
               </form>
 
-              {/* Comprobante generado listo para presentar en caja */}
               {ticketGenerado && (
                 <div className="p-5 rounded-2xl bg-[#FFFFFF] border-2 border-dashed border-[#BB1F34] space-y-3 shadow-xs">
                   <div className="flex items-center justify-between">
@@ -1051,10 +1167,10 @@ export default function SitioPublicoPage() {
                 className="h-11 w-auto object-contain"
               />
               <div>
-                <span className="font-marca text-xl text-[#61340E] block">
+                <span className="font-marca text-xl text-[#61340E] block leading-none">
                   La Rosinelda
                 </span>
-                <span className="text-xs text-[#875C38]">
+                <span className="text-xs text-[#875C38] block mt-1">
                   Heladería • Frutería • Cafetería
                 </span>
               </div>
@@ -1120,7 +1236,7 @@ export default function SitioPublicoPage() {
                   href={red.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-3.5 py-2 rounded-xl bg-[#FAF6EE] hover:bg-[#FBD356]/60 border border-[#D9C090] flex items-center justify-between text-xs font-bold text-[#61340E] transition-colors"
+                  className="px-3.5 py-2.5 rounded-xl bg-[#FAF6EE] hover:bg-[#FBD356]/60 border border-[#D9C090] flex items-center justify-between text-xs font-bold text-[#61340E] transition-colors"
                 >
                   <span>{red.nombre}</span>
                   <span className="text-[#875C38] font-normal flex items-center gap-1">

@@ -2,9 +2,17 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Rosinelda - Heladería",
+  title: "Rosinelda",
   description:
     "Heladería, frutería y cafetería artesanal en Ibarra desde 1988. Helado de paila 100 % natural, copas especiales y café.",
+  icons: {
+    icon: [
+      { url: "/icon.png", type: "image/png" },
+      { url: "/rosinelda-logo.svg", type: "image/svg+xml" },
+    ],
+    shortcut: "/icon.png",
+    apple: "/icon.png",
+  },
 };
 
 export default function RootLayout({
