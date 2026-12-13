@@ -24,23 +24,38 @@ interface ProductoPublico {
   activo: boolean;
 }
 
+interface PromocionPublica {
+  id: number;
+  titulo: string;
+  descripcion: string;
+  etiqueta: string;
+  vigencia: string;
+  activa: boolean;
+}
+
 export default function SitioPublicoRosineldaPage() {
   const [productos, setProductos] = useState<ProductoPublico[]>([]);
+  const [promociones, setPromociones] = useState<PromocionPublica[]>([]);
   const [cargando, setCargando] = useState(true);
   const [categoriaActiva, setCategoriaActiva] = useState("Todas");
   const [busqueda, setBusqueda] = useState("");
 
   useEffect(() => {
     const cargarCarta = async () => {
-      setCargando(true);
-      try {
-        const res = await fetch("/api/productos");
-        const data = await res.json();
-        setProductos((data.productos || []).filter((p: ProductoPublico) => p.activo));
-      } finally {
-        setCargando(false);
-      }
-    };
+   setCargando(true);
+   try {
+     const [prodRes, promoRes] = await Promise.all([
+       fetch("/api/productos"),
+       fetch("/api/promociones"),
+     ]);
+     const prodData = await prodRes.json();
+     const promoData = await promoRes.json();
+     setProductos((prodData.productos || []).filter((p: ProductoPublico) => p.activo));
+     setPromociones((promoData.promociones || []).filter((pr: PromocionPublica) => pr.activa));
+   } finally {
+     setCargando(false);
+   }
+  };
     cargarCarta();
   }, []);
 
@@ -161,6 +176,46 @@ export default function SitioPublicoRosineldaPage() {
         </div>
       </section>
 
+      {/* PROMOCIONES VIGENTES */}
+        {promociones.length > 0 && (
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-12 w-full">
+            <div className="bg-[#FFFFFF] border-2 border-[#FBD356] rounded-3xl p-6 md:p-8 shadow-sm space-y-5">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#BB1F34] text-[#FFFFFF] text-xs font-bold uppercase">
+                    <Sparkles className="w-3.5 h-3.5" /> Promociones Vigentes
+                  </span>
+                  <h2 className="font-marca text-2xl md:text-3xl text-[#61340E] mt-1">
+                    Ofertas Especiales de la Semana
+                  </h2>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {promociones.map((promo) => (
+                  <div
+                    key={promo.id}
+                    className="p-5 rounded-2xl bg-[#FAF6EE] border-2 border-[#D9C090] flex flex-col justify-between space-y-3"
+                  >
+                    <div className="space-y-2">
+                      <span className="inline-block px-3 py-0.5 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold">
+                        {promo.etiqueta}
+                      </span>
+                      <h3 className="font-marca text-lg text-[#61340E]">{promo.titulo}</h3>
+                      <p className="text-xs text-[#875C38] leading-relaxed">{promo.descripcion}</p>
+                    </div>
+                    {promo.vigencia && (
+                      <p className="text-[11px] font-bold text-[#BB1F34] pt-2 border-t border-[#D9C090]/60">
+                        {promo.vigencia}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+        
       {/* CATÁLOGO PÚBLICO SINCRONIZADO CON TURSO */}
       <section id="carta" className="max-w-7xl mx-auto px-4 sm:px-6 py-16 space-y-8 w-full">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
