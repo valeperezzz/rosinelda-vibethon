@@ -1,150 +1,59 @@
-# Heladería La Rosinelda — Plataforma Integral de Gestión y Sitio Promocional
+# La Rosinelda — Plataforma Web Promocional y Sistema de Gestión POS
 
-Sistema web full-stack desarrollado para **Heladería La Rosinelda** (Ibarra, Imbabura — tradición artesanal desde 1988) en el marco del **VibeThon 2026 (IEEE Computer Society UTN SBC)**.
-
-La plataforma unifica en una sola aplicación la **operación interna del local** (catálogo con fotografía real, inventario por recetas con kardex, punto de venta táctil, pasarela de pago simulada, facturación secuencial anulable, gestión de promociones y panel gerencial en vivo) con el **sitio promocional público**, sincronizado en tiempo real con la base de datos en la nube.
-
----
-
-## Tabla de Contenidos
-
-1. [Arquitectura y Stack Tecnológico](#1-arquitectura-y-stack-tecnológico)
-2. [Estructura del Proyecto](#2-estructura-del-proyecto)
-3. [Roles de Usuario y Control de Acceso](#3-roles-de-usuario-y-control-de-acceso)
-4. [Funcionamiento Detallado por Módulo](#4-funcionamiento-detallado-por-módulo)
-5. [Reglas de Negocio e Integridad Financiera](#5-reglas-de-negocio-e-integridad-financiera)
-6. [Modelo Relacional de Base de Datos (Turso)](#6-modelo-relacional-de-base-de-datos-turso)
-7. [Instalación y Ejecución Local](#7-instalación-y-ejecución-local)
-8. [Guía de Pruebas y Credenciales de Demostración](#8-guía-de-pruebas-y-credenciales-de-demostración)
-9. [Uso Responsable de Inteligencia Artificial](#9-uso-responsable-de-inteligencia-artificial)
+* **URL de producción en Vercel:** `https://rosinelda-vibethon-nu.vercel.app/`
+* **Repositorio público en GitHub:** `https://github.com/valeperezzz/rosinelda-vibethon.git`
 
 ---
 
-## 1. Arquitectura y Stack Tecnológico
+## 1. Descripción del Proyecto
 
-* **Framework Full-Stack:** Next.js (App Router) con React, TypeScript y Tailwind CSS.
-* **Base de Datos Relacional en la Nube:** Turso (libSQL / SQLite distribuido) con ejecución de transacciones atómicas mediante `db.batch` y migración automática de esquema al iniciar (`initSchema`).
-* **Almacenamiento Multimedia:** Vercel Blob para la subida y distribución CDN de fotografías reales de productos.
-* **Autenticación y Seguridad:** Sesiones firmadas con cookies `HttpOnly` y validación de rol en servidor (`admin` / `cajero`) en cada endpoint protegido.
-* **Identidad Visual (Vibe Pack):** Paleta institucional de 7 colores (`#61340E` cacao oscuro, `#875C38` canela, `#D9C090` crema barquillo, `#BB1F34` mora artesanal, `#FBD356` taxo dorado, `#7DCBE3` cielo ibarreño y `#FFFFFF`), logotipo vectorial SVG y diseño responsivo adaptable a escritorio, tablet y móvil.
-* **Despliegue en Producción:** Vercel.
+**La Rosinelda** es una aplicación web integral desarrollada para la tradicional heladería, frutería y cafetería artesanal fundada en **Ibarra, Ecuador, en 1988**. El sistema conecta en una sola plataforma la vitrina digital interactiva para los visitantes con la operación interna de punto de venta (POS), facturación, recetas y control de inventario en tiempo real.
+
+A través del portal público, los clientes pueden explorar el menú en formato revista, revisar promociones vigentes y armar su propio helado de paila paso a paso para obtener un código de ticket digital. En el panel administrativo, el personal de caja recibe esos tickets, los carga al punto de venta con vinculación automática de insumos, emite facturas y mantiene actualizado el stock de bodega sin procesos manuales duplicados.
 
 ---
 
-## 2. Estructura del Proyecto
+## 2. Stack Tecnológico
 
-```text
-rosinelda-vibethon/
-├── app/
-│   ├── page.tsx                            # Módulo 8: Sitio promocional público (carta y promociones en vivo)
-│   ├── login/page.tsx                      # Módulo 1: Inicio de sesión con acceso rápido por rol
-│   ├── gestion/
-│   │   ├── layout.tsx                      # Contenedor protegido con verificación de sesión
-│   │   ├── page.tsx                        # Redirección / vista principal del Panel Gerencial
-│   │   ├── dashboard/page.tsx              # Módulo 6: Panel gerencial en vivo (KPIs, rankings e IVA)
-│   │   ├── catalogo/page.tsx               # Gestión de productos, precios en centavos y fotos en Vercel Blob
-│   │   ├── inventario/page.tsx             # Módulo 5: Insumos, alertas de stock, recetas y kardex
-│   │   ├── pos/page.tsx                    # Módulos 2 y 3: Punto de venta y cobro simulado
-│   │   ├── facturas/
-│   │   │   ├── page.tsx                    # Módulo 4: Consulta, impresión y anulación de facturas
-│   │   │   └── pagos/page.tsx              # Submódulo: Auditoría de pagos (aprobados, rechazados y anulados)
-│   │   └── promociones/page.tsx            # Módulo 7: Administración de promociones y ofertas vigentes
-│   └── api/
-│       ├── auth/                           # Login, logout y consulta de sesión actual (/me)
-│       ├── productos/                      # CRUD de productos del catálogo
-│       ├── upload/                         # Carga de imágenes a Vercel Blob
-│       ├── insumos/                        # Gestión de materia prima, ingresos y movimientos kardex
-│       ├── recetas/                        # Configuración de insumos consumidos por producto
-│       ├── ventas/                         # Motor transaccional de cobro, validación de stock y facturación
-│       ├── facturas/                       # Listado de comprobantes y endpoint de anulación atómica
-│       ├── promociones/                    # CRUD y activación/pausa de promociones
-│       └── dashboard/                      # Métricas consolidadas y actualización dinámica del IVA
-├── components/
-│   └── SidebarGestion.tsx                  # Menú lateral responsivo filtrado dinámicamente según rol
-├── lib/
-│   ├── db.ts                               # Conexión a Turso, creación de tablas, migraciones y datos semilla
-│   └── auth.ts                             # Firma/verificación de tokens de sesión y cookies
-└── public/
-    └── rosinelda-logo.svg                  # Logotipo oficial de Heladería La Rosinelda
-```
+* **Framework y Frontend:** Next.js 16 (App Router), React, TypeScript y Tailwind CSS.
+* **Iconografía:** Lucide React.
+* **Base de Datos en la Nube:** Turso (`@libsql/client` / SQLite distribuido) con inicialización automática de esquema y consultas transaccionales.
+* **Almacenamiento Multimedia:** Vercel Blob para fotografías de productos cargadas desde el panel de administración y archivos estáticos optimizados en carpeta pública.
+* **Autenticación y Seguridad:** Manejo de sesiones mediante cookies HTTP-only firmadas y control de acceso por roles (*Administrador* y *Cajero*).
+* **Despliegue e Integración Continua:** GitHub y Vercel.
 
 ---
 
-## 3. Roles de Usuario y Control de Acceso
+## 3. Funcionalidades Principales y Extras Implementadas
 
-El sistema cuenta con dos perfiles operativos diferenciados tanto en la interfaz de navegación como en las rutas de API:
+### A. Sitio Público para Clientes (`/`)
+* **Carrusel Interactivo de Promociones:** Visualización individual (una promoción a la vez) con flechas de navegación anterior/siguiente, indicadores de posición y vigencias actualizadas desde Turso.
+* **Menú Revista Interactivo:** Catálogo digital con animación de giro de página (*page-flip*), filtro dinámico por categorías, fotografías verticales de productos, precios y descripciones detalladas.
+* **Configurador "Construye tu Propio Helado" Paso a Paso:** Experiencia interactiva dividida en 3 pasos navegables con flechas (*Paso 1: Envase o Base*, *Paso 2: Sabores de Paila* según capacidad del envase, *Paso 3: Toppings y Fruta*), cálculo automático del precio total y generación de un **Ticket Digital** con código único (`ROS-XXX`) listo para presentar en caja.
 
-| Rol | Módulos Habilitados | Permisos Clave |
-| :--- | :--- | :--- |
-| **Administrador (`admin`)** | Panel Gerencial, Catálogo, Inventario y Recetas, Punto de Venta, Facturación, Registro de Pagos y Promociones | Control total: crear/editar productos, subir fotos, registrar compras de insumos, configurar recetas, anular facturas, modificar el porcentaje de IVA y publicar/pausar promociones. |
-| **Cajero (`cajero`)** | Punto de Venta, Facturación y Registro de Pagos | Operación de caja: consultar disponibilidad en vivo, armar pedidos, procesar cobros en efectivo/tarjeta/transferencia y consultar o imprimir comprobantes. |
-
----
-
-## 4. Funcionamiento Detallado por Módulo
-
-### Módulo 1: Autenticación y Control de Acceso (`/login`)
-* Valida credenciales contra la tabla `usuarios` y emite una cookie de sesión `HttpOnly`.
-* Si un usuario no autenticado intenta acceder a cualquier ruta bajo `/gestion/*`, es redirigido automáticamente a `/login`.
-* Si un `cajero` intenta navegar por URL a rutas administrativas (`/gestion/dashboard`, `/gestion/catalogo`, `/gestion/inventario`, `/gestion/promociones`), el sistema lo redirige a `/gestion/pos`.
-
-### Módulos 2 y 3: Punto de Venta y Cobro Simulado (`/gestion/pos`)
-* **Disponibilidad preventiva en vivo (`Disp: X`):** Cada tarjeta de producto calcula en tiempo real cuántas unidades se pueden preparar cruzando el stock actual de los insumos (`insumos.stock_actual`) con los ingredientes definidos en su receta (`recetas.cantidad_requerida`). Si un insumo se agota, el producto se bloquea (`Sin Stock`) e impide agregar más unidades de las disponibles.
-* **Tipo de comprobante:** Permite alternar entre **Consumidor Final** (sin requerir datos adicionales ni mostrar números de identificación innecesarios) y **Datos para Facturación** (despliega nombre completo y valida que la cédula tenga exactamente 10 dígitos numéricos).
-* **Cálculo exacto:** Permite aplicar descuentos en dólares y calcula Subtotal, IVA configurable (15% por defecto) y Total.
-* **Pasarela de pago simulada:**
-  * **Efectivo:** Solicita el monto recibido y calcula automáticamente el vuelto a entregar.
-  * **Tarjeta:** Simula autorización bancaria. Las tarjetas terminadas en `0000` se rechazan automáticamente, registran el intento fallido en la tabla `pagos` (`estado = 'rechazado'`) y mantienen abierto el carrito sin descontar inventario.
-  * **Transferencia:** Exige un comprobante bancario válido de 6 a 12 dígitos o con prefijo `TRF-` (ej. `984512` o `TRF-984512`).
-
-### Módulo 4: Facturación Secuencial y Registro de Pagos (`/gestion/facturas` y `/gestion/facturas/pagos`)
-* **Numeración secuencial única:** Cada venta aprobada genera un comprobante con formato `001-001-0000001`.
-* **Impresión limpia:** Vista previa de comprobante optimizada con reglas `@media print` para impresión directa sin elementos de navegación.
-* **Anulación con reversión automática:** Un administrador puede anular una factura emitida ingresando un motivo obligatorio. El sistema ejecuta una transacción atómica que cambia la factura a `anulada`, actualiza el pago asociado a `anulado`, devuelve los insumos exactos al stock y registra la entrada en el kardex bajo el tipo `reversion_anulacion`.
-* **Filtros, ordenamiento y subpágina de pagos:** Tanto la tabla de facturas como la subpágina **Registro de Pagos** (`/gestion/facturas/pagos`) permiten filtrar y ordenar por fecha, método de pago y estado (`Aprobado`, `Rechazado`, `Anulado`).
-
-### Módulo 5: Inventario por Recetas, Alertas y Kardex (`/gestion/inventario`)
-* **Stock e Insumos:** Lista materias primas en gramos (`g`), mililitros (`ml`) o `unidades`, destacando en rojo los insumos cuyo `stock_actual <= stock_minimo` con acceso rápido para reponer mercadería.
-* **Recetas por Producto:** Permite vincular cada producto del catálogo con uno o varios insumos y definir la cantidad exacta consumida por unidad vendida.
-* **Historial de Movimientos (Kardex):** Bitácora auditable con fecha, responsable, cantidad y motivo para cada entrada de compra, salida por venta o devolución por anulación.
-
-### Módulo 6: Panel Gerencial en Vivo (`/gestion/dashboard`)
-* Presenta indicadores financieros calculados en tiempo real: **Ingresos Netos**, **IVA Recaudado**, **Ventas Válidas**, **Facturas Anuladas**, **Ticket Promedio** y **Alertas de Inventario**.
-* Muestra el **Top 5 de Productos Más Vendidos**, la distribución porcentual de ingresos por método de pago y un control para actualizar el **porcentaje de IVA** aplicado en caja.
-
-### Módulo 7: Gestión de Promociones (`/gestion/promociones`)
-* Permite al administrador crear, editar, eliminar y **activar o pausar** promociones con título, etiqueta destacada (ej. `2x1 Especial`, `Combo Familiar`), descripción y vigencia.
-* Cualquier cambio de estado se refleja inmediatamente en la portada pública.
-
-### Módulo 8: Sitio Promocional Público (`/`)
-* Portada institucional de **Heladería La Rosinelda** conectada en tiempo real con Turso.
-* Muestra únicamente los productos con estado **activo** (`activo = 1`), sus fotografías almacenadas en Vercel Blob, precios y filtros por categoría o búsqueda por nombre.
-* Despliega automáticamente la sección **Ofertas Especiales de la Semana** cuando existen promociones activas en la base de datos, junto con la historia de tradición desde 1988, horarios y ubicación en Ibarra.
+### B. Sistema Interno de Gestión y Punto de Venta (`/login` y `/gestion`)
+* **Recepción de Tickets Web en POS con Vinculación Automática de Insumos:** Al pulsar **"Cargar en Caja"** sobre un ticket pendiente (`ROS-XXX`), el sistema descompone automáticamente el envase, los sabores de paila elegidos y los toppings, busca coincidencias en el catálogo de insumos, genera las filas correspondientes en la tabla de recetas y valida el stock real antes de facturar.
+* **Punto de Venta (POS) y Facturación:** Selección de productos del catálogo o tickets web, cálculo automático de subtotal, descuentos e IVA, registro de pagos (efectivo, transferencia o tarjeta con cálculo de vuelto), emisión de factura con número secuencial y actualización automática del ticket a estado `facturado`.
+* **Control de Inventario y Kardex:** Administración de insumos por unidad, gramos o mililitros, alertas visuales de stock bajo, descuento automático de ingredientes al facturar cualquier producto o ticket y registro histórico en movimientos de inventario.
+* **Gestión de Catálogo, Recetas y Promociones:** Creación y edición de productos con carga directa de fotografías a Vercel Blob, definición de recetas por producto y activación o edición de promociones visibles en la web pública.
 
 ---
 
-## 5. Reglas de Negocio e Integridad Financiera
+## 4. Mapa de la Base de Datos (Turso — 12 Tablas)
 
-1. **Aritmética en centavos enteros (`INTEGER`):** Todos los precios, subtotales, descuentos, impuestos, montos recibidos y vueltos se almacenan y operan en centavos enteros (`precio_centavos`) para eliminar errores de redondeo de punto flotante (`IEEE 754`), convirtiéndose a dólares únicamente al renderizar en pantalla.
-2. **Transacciones atómicas (`db.batch`):** Al confirmar una venta o anular una factura, todas las escrituras (cabecera de venta, líneas de detalle, registro de pago, factura secuencial, actualización de stock e inserción en kardex) se ejecutan en un único lote transaccional: si una operación falla, ninguna se aplica.
-3. **Sincronización catálogo ↔ operación:** Desactivar un producto en `/gestion/catalogo` lo oculta simultáneamente de la carta pública (`/`) y de los botones de venta del POS (`/gestion/pos`), preservando intacto el historial de facturas donde fue vendido anteriormente.
-
----
-
-## 6. Modelo Relacional de Base de Datos (Turso)
-
-El esquema relacional consta de **11 tablas** gestionadas en Turso:
+La base de datos relacional en Turso está compuesta por **12 tablas** que soportan la operación comercial, contable, de inventario y de pedidos web:
 
 ```mermaid
 erDiagram
-    USUARIOS ||--o{ VENTAS : registra
-    PRODUCTOS ||--o{ RECETAS : requiere
-    INSUMOS ||--o{ RECETAS : compone
-    INSUMOS ||--o{ MOVIMIENTOS_INVENTARIO : registra
-    VENTAS ||--|{ VENTA_DETALLES : contiene
-    PRODUCTOS ||--o{ VENTA_DETALLES : incluye
-    VENTAS ||--o{ PAGOS : recibe
-    VENTAS ||--|| FACTURAS : genera
+    USUARIOS ||--o{ VENTAS : "registra"
+    VENTAS ||--o{ PAGOS : "recibe"
+    VENTAS ||--o{ FACTURAS : "genera"
+    VENTAS ||--o{ VENTA_DETALLES : "contiene"
+    PRODUCTOS ||--o{ VENTA_DETALLES : "incluye"
+    PRODUCTOS ||--o{ RECETAS : "requiere"
+    INSUMOS ||--o{ RECETAS : "compone"
+    INSUMOS ||--o{ MOVIMIENTOS_INVENTARIO : "registra"
+    PRODUCTOS ||--o| TICKETS_WEB : "vincula_pos"
 
     USUARIOS {
         int id PK
@@ -153,6 +62,21 @@ erDiagram
         string password_hash
         string rol
     }
+
+    CONFIGURACION {
+        string clave PK
+        string valor
+    }
+
+    PROMOCIONES {
+        int id PK
+        string titulo
+        string descripcion
+        string etiqueta
+        string vigencia
+        int activa
+    }
+
     PRODUCTOS {
         int id PK
         string nombre
@@ -162,6 +86,7 @@ erDiagram
         string imagen_url
         int activo
     }
+
     INSUMOS {
         int id PK
         string nombre
@@ -169,12 +94,14 @@ erDiagram
         float stock_actual
         float stock_minimo
     }
+
     RECETAS {
         int id PK
         int producto_id FK
         int insumo_id FK
         float cantidad_requerida
     }
+
     MOVIMIENTOS_INVENTARIO {
         int id PK
         int insumo_id FK
@@ -184,6 +111,21 @@ erDiagram
         string usuario_nombre
         string fecha
     }
+
+    TICKETS_WEB {
+        int id PK
+        string codigo UK
+        string cliente_nombre
+        string base_nombre
+        string sabores_json
+        string toppings_json
+        string descripcion_completa
+        int total_centavos
+        string estado
+        int producto_pos_id FK
+        string creado_en
+    }
+
     VENTAS {
         int id PK
         int usuario_id FK
@@ -195,6 +137,7 @@ erDiagram
         string estado
         string fecha
     }
+
     VENTA_DETALLES {
         int id PK
         int venta_id FK
@@ -204,6 +147,7 @@ erDiagram
         int precio_unitario_centavos
         int subtotal_centavos
     }
+
     PAGOS {
         int id PK
         int venta_id FK
@@ -216,6 +160,7 @@ erDiagram
         string detalle_estado
         string fecha
     }
+
     FACTURAS {
         int id PK
         string numero_secuencial UK
@@ -227,73 +172,103 @@ erDiagram
         string motivo_anulacion
         string fecha
     }
-    CONFIGURACION {
-        string clave PK
-        string valor
-    }
-    PROMOCIONES {
-        int id PK
-        string titulo
-        string descripcion
-        string etiqueta
-        string vigencia
-        int activa
-    }
+```
+
+### Resumen de Entidades y Relaciones
+1. **`USUARIOS`**: Personal autenticado (`admin` | `cajero`). Relación `1:N` con `VENTAS`.
+2. **`CONFIGURACION`**: Parámetros globales del sistema (como el porcentaje de IVA).
+3. **`PROMOCIONES`**: Ofertas desplegadas en el carrusel interactivo público.
+4. **`PRODUCTOS`**: Catálogo público e ítems generados dinámicamente desde tickets web (`1:N` con `VENTA_DETALLES` y `RECETAS`, `1:0..1` con `TICKETS_WEB`).
+5. **`INSUMOS`**: Materias primas, bases, sabores y toppings medidos por unidad, gramos o mililitros (`1:N` con `RECETAS` y `MOVIMIENTOS_INVENTARIO`).
+6. **`RECETAS`**: Relación entre `PRODUCTOS` e `INSUMOS` con la `cantidad_requerida` por venta.
+7. **`MOVIMIENTOS_INVENTARIO`**: Kardex histórico de entradas, salidas por facturación y ajustes manuales.
+8. **`TICKETS_WEB`**: Pedidos armados en la web pública (`ROS-XXX`) con sus sabores/toppings en JSON y vínculo directo al producto POS (`producto_pos_id`).
+9. **`VENTAS`**: Cabecera transaccional en centavos con cálculo de subtotal, descuentos e IVA (`1:N` con `VENTA_DETALLES` y `PAGOS`, `1:1` con `FACTURAS`).
+10. **`VENTA_DETALLES`**: Líneas facturadas por cada venta.
+11. **`PAGOS`**: Registro de modalidad de cobro, vuelto y estado de aprobación/rechazo.
+12. **`FACTURAS`**: Comprobantes secuenciales emitidos y su estado de vigencia o anulación.
+
+---
+
+## 5. Credenciales de Demostración
+
+El sistema cuenta con **botones de autocompletado rápido implementados directamente dentro de la pantalla de inicio de sesión (`/login`)** para facilitar las pruebas de evaluación según cada rol sin necesidad de memorizar los datos. Al presionar dichos botones se cargan automáticamente las siguientes credenciales de prueba:
+
+| Rol | Permisos en el Sistema | Usuario (autocompletado) | Contraseña (autocompletado) |
+| :--- | :--- | :--- | :--- |
+| **Administrador** | Acceso completo a POS, Tickets Web, Inventario, Recetas, Catálogo, Promociones y Reportes | `admin` | `rosinelda2026` |
+| **Cajero** | Acceso operativo a Punto de Venta, Recepción de Tickets Web y Facturación | `cajero` | `caja2026` |
+
+---
+
+## 6. Guía de Pruebas (Flujo Completo de Extremos)
+
+### Prueba 1: Experiencia del Cliente y Generación de Ticket Digital
+1. Ingresar a la página principal (`/`).
+2. Navegar por el carrusel de **Promociones Especiales** usando las flechas lateral izquierda y derecha.
+3. Avanzar por las páginas del **Menú Revista** y filtrar por categorías.
+4. Ir a la sección **"Construye tu Propio Helado"**:
+   * **Paso 1:** Elegir un envase (por ejemplo, *Vaso Clásico*) y pulsar **Siguiente**.
+   * **Paso 2:** Elegir sabores de paila (por ejemplo, *Mora Silvestre* y *Naranjilla Ibarreña*) y pulsar **Siguiente**.
+   * **Paso 3:** Agregar toppings opcionales, ingresar un nombre de cliente y pulsar **Generar Ticket para Caja**.
+5. Copiar el código generado (ejemplo: `ROS-105`).
+
+### Prueba 2: Recepción del Ticket en Punto de Venta (POS) y Facturación
+1. Hacer clic en el botón **Personal** en la esquina superior derecha (o ingresar a `/login`).
+2. Presionar uno de los **botones de prueba integrados** en el formulario de acceso (por ejemplo, el perfil de *Administrador* o *Cajero*) e iniciar sesión.
+3. Dentro de `/gestion`, abrir la sección de **Tickets Web** pendientes, localizar el código `ROS-105` y pulsar **Cargar en Caja**.
+4. Verificar que el pedido se agregue al carrito del POS con su descripción completa y precio correcto.
+5. Registrar el método de pago y pulsar **Emitir Factura**. Comprobar que se genere el comprobante secuencial y que el ticket pase a estado `facturado`.
+
+### Prueba 3: Verificación de Descuento Automático de Stock
+1. Ir al módulo de **Inventario** dentro de `/gestion`.
+2. Comprobar que el `stock_actual` de los insumos vinculados al ticket (envase, sabores de helado y toppings) haya disminuido automáticamente tras la facturación.
+3. Revisar el historial de **Movimientos de Inventario** para confirmar el registro de salida asociado a la venta.
+
+### Prueba 4: Gestión de Catálogo y Promociones (Rol Administrador)
+1. En `/gestion` (iniciando sesión con el botón de prueba de **Administrador**), entrar a **Catálogo** o **Promociones**.
+2. Crear o editar una promoción activa y regresar a la página pública (`/`) para verificar su actualización inmediata en el carrusel.
+
+---
+
+## 7. Estructura de Carpetas del Proyecto
+
+```text
+rosinelda-web/
+├── app/
+│   ├── api/
+│   │   ├── auth/              Endpoints de inicio y cierre de sesión
+│   │   ├── inventario/        Consulta y ajuste de insumos y movimientos
+│   │   ├── productos/         Gestión del catálogo público y POS
+│   │   ├── promociones/       Administración de promociones activas
+│   │   ├── tickets/           Creación de tickets web y vinculación POS/recetas
+│   │   └── ventas/            Procesamiento de facturación, pagos y descuento de stock
+│   ├── gestion/
+│   │   └── page.tsx           Panel privado: POS, Tickets Web, Inventario, Catálogo y Promociones
+│   ├── login/
+│   │   └── page.tsx           Acceso autenticado con botones rápidos de credenciales de prueba
+│   ├── globals.css            Estilos globales y tipografías de marca
+│   ├── icon.png               Ícono de pestaña del navegador (favicon)
+│   ├── layout.tsx             Configuración raíz, metadatos e íconos
+│   └── page.tsx               Sitio web público promocional e interactivo
+├── lib/
+│   ├── auth.ts                Utilidades de sesión, tokens y verificación de roles
+│   └── db.ts                  Conexión a Turso e inicialización de esquema SQL
+├── public/
+│   ├── videos/
+│   │   └── video-horizontal.mp4   Video panorámico optimizado de La Rosinelda
+│   └── rosinelda-logo.svg         Logotipo vectorial oficial de la marca
+├── package.json               Dependencias y scripts de Next.js
+└── README.md                  Documentación técnica y guía de evaluación
 ```
 
 ---
 
-## 7. Instalación y Ejecución Local
+## 8. Uso de Herramientas de IA
 
-### Requisitos previos
-* Node.js 18.18 o superior.
-* Una base de datos creada en [Turso](https://turso.tech/) con su URL (`libsql://...`) y token de autenticación.
-* Un almacén [Vercel Blob](https://vercel.com/docs/storage/vercel-blob) con su token de lectura/escritura.
+Durante las 72 horas de desarrollo se utilizó **Gemini** como herramienta de asistencia técnica y arquitectura bajo un flujo de validación incremental:
 
-### Pasos de instalación
-
-1. **Clonar el repositorio e instalar dependencias:**
-   ```bash
-   git clone <URL_DEL_REPOSITORIO>
-   cd rosinelda-vibethon
-   npm install
-   ```
-
-2. **Configurar variables de entorno:**
-   Crea un archivo `.env.local` en la raíz del proyecto con las siguientes variables:
-   ```env
-   TURSO_DATABASE_URL="libsql://tu-base-de-datos.turso.io"
-   TURSO_AUTH_TOKEN="tu_token_turso"
-   BLOB_READ_WRITE_TOKEN="tu_token_vercel_blob"
-   AUTH_SECRET="clave_secreta_para_firmar_cookies_de_sesion"
-   ```
-
-3. **Ejecutar en modo desarrollo:**
-   ```bash
-   npm run dev
-   ```
-   Abre [http://localhost:3000](http://localhost:3000) para ver el sitio público y [http://localhost:3000/login](http://localhost:3000/login) para ingresar al sistema de gestión.
-
-4. **Verificar compilación de producción:**
-   ```bash
-   npm run build
-   ```
-
----
-
-## 8. Guía de Pruebas y Credenciales de Demostración
-
-* **Acceso rápido en `/login`:** El formulario de inicio de sesión dispone de botones de autocompletado para probar ambos perfiles sin fricción:
-  * **Ingresar como Administrador:** Acceso completo a todos los módulos del sistema.
-  * **Ingresar como Cajero:** Acceso restringido exclusivamente a Punto de Venta, Facturación y Registro de Pagos.
-* **Escenarios clave recomendados para evaluación:**
-  1. **Rechazo de tarjeta:** En `/gestion/pos`, agrega productos al carrito, pulsa **Cobrar**, elige **Tarjeta** y selecciona **Tarjeta Inválida (0000)**. El sistema rechazará el pago, conservará el pedido abierto y registrará el intento fallido en `/gestion/facturas/pagos`.
-  2. **Venta exitosa y descuento de stock:** Completa el cobro con **Efectivo**, **Tarjeta Válida** o **Transferencia** (`TRF-984512`), verifica la factura secuencial generada en `/gestion/facturas` y comprueba la reducción automática del stock y su asiento en el kardex en `/gestion/inventario`.
-  3. **Anulación y reversión de inventario:** En `/gestion/facturas`, anula una factura emitida indicando un motivo; verifica que el stock regresa a `insumos` y que el pago cambia a estado `Anulado` en `/gestion/facturas/pagos`.
-  4. **Sincronización con la web pública:** Crea o activa una promoción en `/gestion/promociones` y recarga `/` para visualizarla publicada al instante.
-
----
-
-## 9. Uso Responsable de Inteligencia Artificial
-
-Durante el desarrollo de este proyecto se emplearon herramientas de inteligencia artificial generativa como apoyo técnico para la estructuración modular en Next.js, diseño de transacciones atómicas en SQL (`db.batch`), validación de reglas de negocio (aritmética en centavos enteros, migración de restricciones `CHECK` en SQLite y reversión de inventario por recetas) y generación de activos fotográficos complementarios para productos del catálogo. Toda la arquitectura, lógica financiera, pruebas de integración y despliegue en Vercel fueron auditados y validados directamente por el equipo desarrollador.
+* **Diseño de Interfaz y Experiencia de Usuario:** Estructuración de componentes responsivos en React y Tailwind CSS respetando la identidad cromática tradicional de La Rosinelda.
+* **Modelado de Datos y Lógica de Negocio:** Diseño del esquema relacional de 12 tablas en Turso y desarrollo del algoritmo de descomposición automática de tickets web hacia recetas e insumos para mantener sincronizado el inventario.
+* **Depuración y Optimización:** Resolución de conflictos de pre-renderizado en Next.js 16 (manejo de fechas dinámicas en cliente), optimización de peso y formato de video panorámico con HandBrake y verificación de flujos completos de extremo a extremo.
+* **Documentación Técnica:** Estructuración del mapa de base de datos, guías de prueba y documentación del repositorio.
