@@ -156,4 +156,9 @@ export async function initSchema() {
       "write"
     );
   }
+  // Renombrar categoría Sabores -> Helados y eliminar Conos
+  await db.execute(
+    "UPDATE productos SET categoria = 'Helados' WHERE LOWER(TRIM(categoria)) IN ('sabores', 'conos')"
+  );
 }
+

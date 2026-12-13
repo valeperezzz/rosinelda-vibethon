@@ -1,24 +1,27 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
-  ShoppingCart,
   Search,
   Plus,
   Minus,
   Trash2,
+  ShoppingBag,
   CreditCard,
   Banknote,
   ArrowRightLeft,
   CheckCircle2,
+  Printer,
+  ChevronLeft,
+  ChevronRight,
   AlertCircle,
-  X,
-  FileText,
-  User,
+  IceCream,
+  Percent,
+  UserCheck,
 } from "lucide-react";
 
-interface Producto {
+interface ProductoPOS {
   id: number;
   nombre: string;
   descripcion: string;
@@ -26,198 +29,225 @@ interface Producto {
   precio_centavos: number;
   imagen_url: string;
   activo: boolean;
-}
-
-interface RecetaItem {
-  producto_id: number;
-  insumo_id: number;
-  cantidad_requerida: number;
-  stock_actual: number;
+  disponible: number | null;
 }
 
 interface ItemCarrito {
-  producto: Producto;
+  producto: ProductoPOS;
   cantidad: number;
 }
 
-interface FacturaGenerada {
-  id: number;
+interface FacturaEmitida {
   numero_secuencial: string;
+  venta_id: number;
   cliente_nombre: string;
   cliente_identificacion: string;
   subtotal_centavos: number;
+  descuento_porcentaje: number;
   descuento_centavos: number;
   iva_porcentaje: number;
   iva_centavos: number;
   total_centavos: number;
   metodo_pago: string;
-  referencia: string | null;
   monto_recibido_centavos: number;
   vuelto_centavos: number;
+  referencia: string;
   items: {
+    producto_id: number;
     producto_nombre: string;
     cantidad: number;
     precio_unitario_centavos: number;
     subtotal_centavos: number;
   }[];
+  cajero: string;
+  fecha: string;
 }
 
+const PRODUCTOS_POR_PAGINA = 9;
+const TARJETA_APROBADA_PRUEBA = "4532015112830366";
+const TARJETA_RECHAZADA_PRUEBA = "4532015112830000";
+
 export default function PuntoDeVentaPage() {
-  const [productos, setProductos] = useState<Producto[]>([]);
-  const [recetas, setRecetas] = useState<RecetaItem[]>([]);
+  const router = useRouter();
+  const [productos, setProductos] = useState<ProductoPOS[]>([]);
   const [ivaPorcentaje, setIvaPorcentaje] = useState(15);
   const [cargando, setCargando] = useState(true);
 
-  const [categoriaActiva, setCategoriaActiva] = useState("Todas");
   const [busqueda, setBusqueda] = useState("");
+  const [categoriaActiva, setCategoriaActiva] = useState("Todas");
+  const [pagina, setPagina] = useState(1);
+
   const [carrito, setCarrito] = useState<ItemCarrito[]>([]);
-  const [descuentoDolares, setDescuentoDolares] = useState("");
+  const [descuentoPorcentaje, setDescuentoPorcentaje] = useState("0");
 
-  // Tipo de facturación: Consumidor Final vs Datos para Facturación
+  // Datos de facturación
   const [tipoCliente, setTipoCliente] = useState<"consumidor_final" | "datos">("consumidor_final");
-  const [clienteNombre, setClienteNombre] = useState("");
+  const [tipoIdentificacion, setTipoIdentificacion] = useState<"cedula" | "ruc">("cedula");
   const [clienteIdentificacion, setClienteIdentificacion] = useState("");
-  const [errorCliente, setErrorCliente] = useState("");
+  const [clienteNombre, setClienteNombre] = useState("");
 
-  // Modal de cobro simulado
-  const [modalPago, setModalPago] = useState(false);
+  // Método de pago
   const [metodoPago, setMetodoPago] = useState<"efectivo" | "tarjeta" | "transferencia">("efectivo");
-  const [efectivoRecibido, setEfectivoRecibido] = useState("");
-  const [numeroTarjeta, setNumeroTarjeta] = useState("");
-  const [referenciaTransf, setReferenciaTransf] = useState("");
+  const [montoRecibidoDolares, setMontoRecibidoDolares] = useState("");
+  const [numeroTarjeta, setNumeroTarjeta] = useState(TARJETA_APROBADA_PRUEBA);
+  const [referenciaTransferencia, setReferenciaTransferencia] = useState("");
+
   const [procesando, setProcesando] = useState(false);
-  const [errorPago, setErrorPago] = useState("");
+  const [error, setError] = useState("");
+  const [facturaEmitida, setFacturaEmitida] = useState<FacturaEmitida | null>(null);
 
-  // Comprobante exitoso
-  const [facturaEmitida, setFacturaEmitida] = useState<FacturaGenerada | null>(null);
-
-  const cargarDatosPOS = async () => {
+  const cargarCatalogo = async () => {
     setCargando(true);
     try {
-      const [prodRes, recRes, ventaCfgRes] = await Promise.all([
+      const [meRes, prodRes, cfgRes] = await Promise.all([
+        fetch("/api/auth/me"),
         fetch("/api/productos"),
-        fetch("/api/recetas"),
-        fetch("/api/ventas"),
+        fetch("/api/dashboard"),
       ]);
-      const prodData = await prodRes.json();
-      const recData = await recRes.json();
-      const cfgData = await ventaCfgRes.json();
 
-      setProductos((prodData.productos || []).filter((p: Producto) => p.activo));
-      setRecetas(recData.recetas || []);
-      if (typeof cfgData.iva_porcentaje === "number") {
-        setIvaPorcentaje(cfgData.iva_porcentaje);
+      const meData = await meRes.json();
+      if (!meData.usuario) {
+        router.push("/login");
+        return;
       }
+
+      const prodData = await prodRes.json();
+      const activos: ProductoPOS[] = (prodData.productos || [])
+        .filter((p: ProductoPOS) => p.activo)
+        .map((p: ProductoPOS) => ({
+          ...p,
+          disponible:
+            typeof p.disponible === "number"
+              ? p.disponible
+              : null,
+        }));
+      setProductos(activos);
+
+      if (cfgRes.ok) {
+        const cfgData = await cfgRes.json();
+        if (typeof cfgData.iva_porcentaje === "number") {
+          setIvaPorcentaje(cfgData.iva_porcentaje);
+        }
+      }
+    } catch {
+      setError("No se pudo cargar el catálogo de productos.");
     } finally {
       setCargando(false);
     }
   };
 
   useEffect(() => {
-    cargarDatosPOS();
+    cargarCatalogo();
   }, []);
 
-  // Calcular cuántas unidades máximas alcanza el stock actual para un producto
-  const calcularDisponibles = (productoId: number): number | null => {
-    const reqs = recetas.filter((r) => r.producto_id === productoId);
-    if (reqs.length === 0) return null;
-    let minUnidades = Infinity;
-    for (const r of reqs) {
-      const posibles = Math.floor(r.stock_actual / r.cantidad_requerida);
-      if (posibles < minUnidades) minUnidades = posibles;
-    }
-    return minUnidades === Infinity ? null : Math.max(0, minUnidades);
-  };
+  const categorias = useMemo(() => {
+    const unicas = Array.from(new Set(productos.map((p) => p.categoria))).sort();
+    return ["Todas", ...unicas];
+  }, [productos]);
 
-  const agregarAlCarrito = (prod: Producto) => {
-    const maxDisp = calcularDisponibles(prod.id);
-    if (maxDisp !== null && maxDisp <= 0) return;
+  const productosFiltrados = useMemo(() => {
+    const q = busqueda.trim().toLowerCase();
+    return productos.filter((p) => {
+      const okCat = categoriaActiva === "Todas" || p.categoria === categoriaActiva;
+      const okBusq =
+        !q ||
+        p.nombre.toLowerCase().includes(q) ||
+        p.descripcion.toLowerCase().includes(q);
+      return okCat && okBusq;
+    });
+  }, [productos, categoriaActiva, busqueda]);
+
+  const totalPaginas = Math.max(1, Math.ceil(productosFiltrados.length / PRODUCTOS_POR_PAGINA));
+  const paginaSegura = Math.min(pagina, totalPaginas);
+  const productosPagina = productosFiltrados.slice(
+    (paginaSegura - 1) * PRODUCTOS_POR_PAGINA,
+    paginaSegura * PRODUCTOS_POR_PAGINA
+  );
+
+  useEffect(() => {
+    setPagina(1);
+  }, [categoriaActiva, busqueda]);
+
+  const agregarAlCarrito = (prod: ProductoPOS) => {
+    setError("");
+    if (prod.disponible !== null && prod.disponible <= 0) {
+      setError(`Sin stock disponible para "${prod.nombre}".`);
+      return;
+    }
 
     setCarrito((prev) => {
-      const idx = prev.findIndex((i) => i.producto.id === prod.id);
-      if (idx >= 0) {
-        if (maxDisp !== null && prev[idx].cantidad >= maxDisp) return prev;
-        const copia = [...prev];
-        copia[idx] = { ...copia[idx], cantidad: copia[idx].cantidad + 1 };
-        return copia;
+      const existente = prev.find((i) => i.producto.id === prod.id);
+      if (existente) {
+        if (prod.disponible !== null && existente.cantidad + 1 > prod.disponible) {
+          setError(`Solo hay ${prod.disponible} unidades disponibles de "${prod.nombre}".`);
+          return prev;
+        }
+        return prev.map((i) =>
+          i.producto.id === prod.id ? { ...i, cantidad: i.cantidad + 1 } : i
+        );
       }
       return [...prev, { producto: prod, cantidad: 1 }];
     });
   };
 
   const cambiarCantidad = (productoId: number, delta: number) => {
-    const maxDisp = calcularDisponibles(productoId);
+    setError("");
     setCarrito((prev) =>
       prev
         .map((item) => {
           if (item.producto.id !== productoId) return item;
-          const tope = maxDisp === null ? 999 : maxDisp;
-          const nuevaCant = Math.min(tope, item.cantidad + delta);
-          return nuevaCant > 0 ? { ...item, cantidad: nuevaCant } : null;
+          const nueva = item.cantidad + delta;
+          if (nueva <= 0) return null;
+          if (
+            item.producto.disponible !== null &&
+            nueva > item.producto.disponible
+          ) {
+            setError(
+              `Máximo ${item.producto.disponible} unidades disponibles de "${item.producto.nombre}".`
+            );
+            return item;
+          }
+          return { ...item, cantidad: nueva };
         })
-        .filter(Boolean) as ItemCarrito[]
+        .filter((x): x is ItemCarrito => x !== null)
     );
   };
 
-  // Cálculos financieros exactos en centavos
   const subtotalCentavos = carrito.reduce(
     (acc, item) => acc + item.producto.precio_centavos * item.cantidad,
     0
   );
-  const descuentoCentavos = Math.min(
-    subtotalCentavos,
-    Math.max(0, Math.round((parseFloat(descuentoDolares) || 0) * 100))
-  );
-  const baseImponible = subtotalCentavos - descuentoCentavos;
-  const ivaCentavos = Math.round((baseImponible * ivaPorcentaje) / 100);
-  const totalCentavos = baseImponible + ivaCentavos;
+  const descPctNum = Math.min(100, Math.max(0, parseFloat(descuentoPorcentaje) || 0));
+  const descuentoCentavos = Math.round(subtotalCentavos * (descPctNum / 100));
+  const baseImponibleCentavos = Math.max(0, subtotalCentavos - descuentoCentavos);
+  const ivaCentavos = Math.round(baseImponibleCentavos * (ivaPorcentaje / 100));
+  const totalCentavos = baseImponibleCentavos + ivaCentavos;
 
-  const efectivoCentavos = Math.max(0, Math.round((parseFloat(efectivoRecibido) || 0) * 100));
-  const vueltoCentavos = Math.max(0, efectivoCentavos - totalCentavos);
+  const recibidoCentavos = Math.round((parseFloat(montoRecibidoDolares) || 0) * 100);
+  const vueltoCentavos =
+    metodoPago === "efectivo" && recibidoCentavos >= totalCentavos
+      ? recibidoCentavos - totalCentavos
+      : 0;
 
-  const validarCedula10Digitos = (cedula: string): boolean => {
-    if (!/^\d{10}$/.test(cedula)) return false;
-    if (/^(\d)\1{9}$/.test(cedula)) return false;
-    return true;
-  };
-
-  const abrirModalCobro = () => {
-    if (carrito.length === 0) return;
-    setErrorCliente("");
+  const procesarVenta = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (carrito.length === 0) {
+      setError("Agrega al menos un producto al pedido.");
+      return;
+    }
 
     if (tipoCliente === "datos") {
-      if (!clienteNombre.trim()) {
-        setErrorCliente("Ingresa el nombre del cliente para facturar con datos.");
-        return;
-      }
-      if (!validarCedula10Digitos(clienteIdentificacion.trim())) {
-        setErrorCliente("Ingresa una cédula válida de 10 dígitos numéricos.");
+      const digitosEsperados = tipoIdentificacion === "ruc" ? 13 : 10;
+      if (clienteIdentificacion.length !== digitosEsperados) {
+        setError(
+          `El ${tipoIdentificacion === "ruc" ? "RUC" : "número de cédula"} debe tener exactamente ${digitosEsperados} dígitos.`
+        );
         return;
       }
     }
 
-    setErrorPago("");
-    if (metodoPago === "transferencia") {
-   const refLimpia = referenciaTransf.trim().toUpperCase();
-   if (!/^(?:TRF-)?\d{6,12}$/.test(refLimpia) || /^(?:TRF-)?0+$/.test(refLimpia)) {
-     setErrorPago(
-       "Formato de transferencia inválido. Usa de 6 a 12 dígitos o el prefijo TRF- (ej. 984512 o TRF-984512)."
-     );
-     setProcesando(false);
-     return;
-   }
- }
-    setEfectivoRecibido((totalCentavos / 100).toFixed(2));
-    setNumeroTarjeta("");
-    setReferenciaTransf("");
-    setModalPago(true);
-  };
-
-  const procesarCobro = async (e: React.FormEvent) => {
-    e.preventDefault();
     setProcesando(true);
-    setErrorPago("");
-
+    setError("");
     try {
       const res = await fetch("/api/ventas", {
         method: "POST",
@@ -227,14 +257,16 @@ export default function PuntoDeVentaPage() {
             producto_id: i.producto.id,
             cantidad: i.cantidad,
           })),
-          descuento_centavos: descuentoCentavos,
+          descuento_porcentaje: descPctNum,
           metodo_pago: metodoPago,
-          monto_recibido_centavos: efectivoCentavos,
+          monto_recibido_centavos:
+            metodoPago === "efectivo" ? recibidoCentavos : totalCentavos,
           numero_tarjeta: numeroTarjeta,
-          referencia: referenciaTransf,
+          referencia_transferencia: referenciaTransferencia,
           tipo_cliente: tipoCliente,
-          cliente_nombre: tipoCliente === "datos" ? clienteNombre : "Consumidor final",
-          cliente_identificacion: tipoCliente === "datos" ? clienteIdentificacion : "",
+          tipo_identificacion: tipoIdentificacion,
+          cliente_identificacion: clienteIdentificacion,
+          cliente_nombre: clienteNombre,
         }),
       });
 
@@ -243,153 +275,178 @@ export default function PuntoDeVentaPage() {
         throw new Error(data.error || "No se pudo completar el cobro.");
       }
 
-      setModalPago(false);
       setFacturaEmitida(data.factura);
       setCarrito([]);
-      setDescuentoDolares("");
+      setDescuentoPorcentaje("0");
+      setMontoRecibidoDolares("");
+      setNumeroTarjeta(TARJETA_APROBADA_PRUEBA);
+      setReferenciaTransferencia("");
       setTipoCliente("consumidor_final");
-      setClienteNombre("");
       setClienteIdentificacion("");
-      setErrorCliente("");
-      await cargarDatosPOS();
+      setClienteNombre("");
+      await cargarCatalogo();
     } catch (err) {
-      setErrorPago(err instanceof Error ? err.message : "Error procesando pago.");
+      setError(err instanceof Error ? err.message : "Error al emitir factura.");
     } finally {
       setProcesando(false);
     }
   };
 
-  const categorias = ["Todas", ...Array.from(new Set(productos.map((p) => p.categoria)))];
-
-  const productosFiltrados = productos.filter((p) => {
-    const okCat = categoriaActiva === "Todas" || p.categoria === categoriaActiva;
-    const okBusq = p.nombre.toLowerCase().includes(busqueda.toLowerCase());
-    return okCat && okBusq;
-  });
+  const imprimirFacturaDirecta = () => {
+    window.print();
+  };
 
   return (
-    <div className="max-w-7xl mx-auto">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* COLUMNA IZQUIERDA: CATÁLOGO PARA CAJA */}
-        <div className="lg:col-span-7 xl:col-span-8 space-y-4">
-          <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#7DCBE3]/40 text-[#61340E] text-xs font-bold uppercase">
-                <ShoppingCart className="w-3.5 h-3.5" /> Módulos 2 & 3 • Punto de Venta
-              </span>
-              <h1 className="font-marca text-2xl text-[#61340E] mt-1">Caja La Rosinelda</h1>
-            </div>
+    <>
+      {/* VISTA INTERACTIVA DE CAJA (oculta al imprimir) */}
+      <div className="max-w-7xl mx-auto print:hidden">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* COLUMNA IZQUIERDA: CATÁLOGO DE PRODUCTOS */}
+          <div className="lg:col-span-8 space-y-5">
+            <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-5 shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h1 className="font-marca text-2xl text-[#61340E]">Punto de Venta</h1>
+                  <p className="text-xs text-[#875C38]">
+                    Selecciona productos • Máximo 9 por vista • Disponibilidad verificada en vivo
+                  </p>
+                </div>
 
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 text-[#875C38] absolute left-3.5 top-3" />
-              <input
-                type="text"
-                value={busqueda}
-                onChange={(e) => setBusqueda(e.target.value)}
-                placeholder="Buscar sabor o copa..."
-                className="w-full pl-10 pr-4 py-2 rounded-xl border-2 border-[#D9C090] focus:border-[#BB1F34] focus:outline-none text-sm"
-              />
-            </div>
-          </div>
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-4 h-4 text-[#875C38] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={busqueda}
+                    onChange={(e) => setBusqueda(e.target.value)}
+                    placeholder="Buscar sabor o producto..."
+                    className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-xs text-[#61340E] placeholder:text-[#875C38]/70 focus:outline-none focus:border-[#BB1F34]"
+                  />
+                </div>
+              </div>
 
-          {/* Pestañas de categoría */}
-          <div className="flex flex-wrap gap-2">
-            {categorias.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategoriaActiva(cat)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                  categoriaActiva === cat
-                    ? "bg-[#61340E] text-[#FBD356]"
-                    : "bg-[#FFFFFF] text-[#61340E] border border-[#D9C090] hover:bg-[#D9C090]/40"
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-
-          {/* Tarjetas táctiles de productos */}
-          {cargando ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-              {[1, 2, 3, 4, 5, 6].map((n) => (
-                <div key={n} className="h-48 rounded-2xl bg-[#FFFFFF] border border-[#D9C090] animate-pulse" />
-              ))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
-              {productosFiltrados.map((prod) => {
-                const disponibles = calcularDisponibles(prod.id);
-                const sinStock = disponibles !== null && disponibles <= 0;
-                const enCarrito = carrito.find((i) => i.producto.id === prod.id)?.cantidad || 0;
-
-                return (
+              <div className="flex flex-wrap gap-2">
+                {categorias.map((cat) => (
                   <button
-                    key={prod.id}
+                    key={cat}
                     type="button"
-                    disabled={sinStock}
-                    onClick={() => agregarAlCarrito(prod)}
-                    className={`text-left bg-[#FFFFFF] border-2 rounded-2xl overflow-hidden shadow-xs transition-all flex flex-col justify-between ${
-                      sinStock
-                        ? "border-[#BB1F34]/40 opacity-60 cursor-not-allowed"
-                        : "border-[#D9C090] hover:border-[#BB1F34] hover:-translate-y-0.5 active:scale-98 cursor-pointer"
+                    onClick={() => setCategoriaActiva(cat)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                      categoriaActiva === cat
+                        ? "bg-[#BB1F34] text-[#FFFFFF]"
+                        : "bg-[#FAF6EE] text-[#61340E] hover:bg-[#FBD356]/60"
                     }`}
                   >
-                    <div>
-                      <div className="relative h-28 bg-[#D9C090]/25">
-                        <img
-                          src={prod.imagen_url}
-                          alt={prod.nombre}
-                          className="w-full h-full object-cover"
-                        />
-                        {sinStock ? (
-                          <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-[#BB1F34] text-[#FFFFFF] text-[10px] font-bold shadow-xs">
-                            Sin Stock
-                          </span>
-                        ) : (
-                          <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-[#FBD356] text-[#61340E] text-[10px] font-bold shadow-xs">
-                            Disp: {disponibles !== null ? disponibles : "∞"}
-                          </span>
-                        )}
-                        {enCarrito > 0 && (
-                          <span className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-[#BB1F34] text-[#FFFFFF] font-bold text-xs flex items-center justify-center shadow-md">
-                            {enCarrito}
-                          </span>
-                        )}
-                      </div>
-                      <div className="p-3">
-                        <p className="text-[10px] font-bold uppercase text-[#875C38]">
-                          {prod.categoria}
-                        </p>
-                        <p className="font-marca text-sm text-[#61340E] line-clamp-2 leading-tight mt-0.5">
-                          {prod.nombre}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="px-3 pb-3 flex items-center justify-between">
-                      <span className="font-marca text-base text-[#BB1F34]">
-                        ${(prod.precio_centavos / 100).toFixed(2)}
-                      </span>
-                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-[#FBD356]/70 text-[#61340E]">
-                        + Agregar
-                      </span>
-                    </div>
+                    {cat}
                   </button>
-                );
-              })}
+                ))}
+              </div>
             </div>
-          )}
-        </div>
 
-        {/* COLUMNA DERECHA: PEDIDO ACTUAL Y TOTALES */}
-        <div className="lg:col-span-5 xl:col-span-4">
-          <div className="bg-[#FFFFFF] border-2 border-[#61340E] rounded-3xl p-5 shadow-md sticky top-4 space-y-4">
+            {cargando ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <div
+                    key={n}
+                    className="h-52 rounded-3xl bg-[#FFFFFF] border border-[#D9C090] animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                  {productosPagina.map((prod) => {
+                    const agotado = prod.disponible !== null && prod.disponible <= 0;
+                    return (
+                      <div
+                        key={prod.id}
+                        className={`bg-[#FFFFFF] border-2 rounded-3xl p-3.5 shadow-xs flex flex-col justify-between transition-all ${
+                          agotado
+                            ? "border-[#D9C090]/60 opacity-65"
+                            : "border-[#D9C090] hover:border-[#BB1F34]"
+                        }`}
+                      >
+                        <div>
+                          <div className="relative h-32 w-full rounded-2xl overflow-hidden bg-[#FAF6EE] flex items-center justify-center">
+                            {prod.imagen_url ? (
+                              <img
+                                src={prod.imagen_url}
+                                alt={prod.nombre}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <IceCream className="w-10 h-10 text-[#D9C090]" />
+                            )}
+
+                            {/* Etiqueta de disponibilidad en esquina superior derecha */}
+                            <span
+                              className={`absolute top-2 right-2 z-10 px-2.5 py-0.5 rounded-full text-[11px] font-bold shadow-sm ${
+                                agotado
+                                  ? "bg-[#BB1F34] text-[#FFFFFF]"
+                                  : "bg-[#61340E]/90 text-[#FFFFFF]"
+                              }`}
+                            >
+                              Disp: {prod.disponible !== null ? prod.disponible : "∞"}
+                            </span>
+                          </div>
+
+                          <h3 className="font-bold text-sm text-[#61340E] mt-3 leading-snug">
+                            {prod.nombre}
+                          </h3>
+                        </div>
+
+                        <div className="mt-3 pt-2.5 border-t border-[#D9C090]/50 flex items-center justify-between">
+                          <span className="font-marca text-base text-[#BB1F34]">
+                            ${(prod.precio_centavos / 100).toFixed(2)}
+                          </span>
+
+                          <button
+                            type="button"
+                            disabled={agotado}
+                            onClick={() => agregarAlCarrito(prod)}
+                            className="w-8 h-8 rounded-xl bg-[#FBD356] hover:bg-[#BB1F34] text-[#61340E] hover:text-[#FFFFFF] flex items-center justify-center font-bold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            title={agotado ? "Sin stock" : "Agregar al pedido"}
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {totalPaginas > 1 && (
+                  <div className="flex items-center justify-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      disabled={paginaSegura <= 1}
+                      onClick={() => setPagina((p) => Math.max(1, p - 1))}
+                      className="p-2 rounded-xl bg-[#FFFFFF] border border-[#D9C090] text-[#61340E] disabled:opacity-40 cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <span className="text-xs font-bold text-[#61340E]">
+                      Vista {paginaSegura} de {totalPaginas}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={paginaSegura >= totalPaginas}
+                      onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
+                      className="p-2 rounded-xl bg-[#FFFFFF] border border-[#D9C090] text-[#61340E] disabled:opacity-40 cursor-pointer"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* COLUMNA DERECHA: RESUMEN DE CAJA Y COBRO */}
+          <div className="lg:col-span-4 bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-5 shadow-sm space-y-4">
             <div className="flex items-center justify-between border-b border-[#D9C090] pb-3">
-              <h2 className="font-marca text-xl text-[#61340E] flex items-center gap-2">
-                <ShoppingCart className="w-5 h-5 text-[#BB1F34]" />
-                Pedido Actual
+              <h2 className="font-marca text-lg text-[#61340E] flex items-center gap-2">
+                <ShoppingBag className="w-5 h-5 text-[#BB1F34]" />
+                Orden Actual
               </h2>
               {carrito.length > 0 && (
                 <button
@@ -402,24 +459,28 @@ export default function PuntoDeVentaPage() {
               )}
             </div>
 
-            {/* Lista de ítems en el carrito */}
-            {carrito.length === 0 ? (
-              <div className="py-10 text-center text-sm text-[#875C38]">
-                Toca los productos de la izquierda para armar el pedido.
+            {error && (
+              <div className="p-3 rounded-xl bg-[#BB1F34]/10 border border-[#BB1F34] text-xs font-bold text-[#BB1F34] flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{error}</span>
               </div>
+            )}
+
+            {carrito.length === 0 ? (
+              <p className="text-xs text-[#875C38] text-center py-6">
+                Selecciona productos del menú para iniciar una venta.
+              </p>
             ) : (
-              <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+              <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
                 {carrito.map((item) => (
                   <div
                     key={item.producto.id}
-                    className="p-2.5 rounded-2xl bg-[#D9C090]/20 border border-[#D9C090] flex items-center justify-between gap-2"
+                    className="p-2.5 rounded-2xl bg-[#FAF6EE] border border-[#D9C090] flex items-center justify-between gap-2 text-xs"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="font-bold text-xs text-[#61340E] truncate">
-                        {item.producto.nombre}
-                      </p>
-                      <p className="text-xs text-[#875C38]">
-                        ${(item.producto.precio_centavos / 100).toFixed(2)} c/u
+                      <p className="font-bold text-[#61340E] truncate">{item.producto.nombre}</p>
+                      <p className="text-[#875C38]">
+                        ${((item.producto.precio_centavos * item.cantidad) / 100).toFixed(2)}
                       </p>
                     </div>
 
@@ -427,30 +488,26 @@ export default function PuntoDeVentaPage() {
                       <button
                         type="button"
                         onClick={() => cambiarCantidad(item.producto.id, -1)}
-                        className="w-7 h-7 rounded-lg bg-[#FFFFFF] border border-[#D9C090] flex items-center justify-center text-[#61340E] hover:bg-[#BB1F34] hover:text-[#FFFFFF] cursor-pointer"
+                        className="w-6 h-6 rounded-lg bg-[#FFFFFF] border border-[#D9C090] flex items-center justify-center text-[#61340E] cursor-pointer"
                       >
-                        <Minus className="w-3.5 h-3.5" />
+                        <Minus className="w-3 h-3" />
                       </button>
-                      <span className="w-6 text-center font-bold text-sm text-[#61340E]">
+                      <span className="font-bold text-[#61340E] w-5 text-center">
                         {item.cantidad}
                       </span>
                       <button
                         type="button"
                         onClick={() => cambiarCantidad(item.producto.id, 1)}
-                        className="w-7 h-7 rounded-lg bg-[#FFFFFF] border border-[#D9C090] flex items-center justify-center text-[#61340E] hover:bg-[#61340E] hover:text-[#FFFFFF] cursor-pointer"
+                        className="w-6 h-6 rounded-lg bg-[#FFFFFF] border border-[#D9C090] flex items-center justify-center text-[#61340E] cursor-pointer"
                       >
-                        <Plus className="w-3.5 h-3.5" />
+                        <Plus className="w-3 h-3" />
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          setCarrito((prev) =>
-                            prev.filter((i) => i.producto.id !== item.producto.id)
-                          )
-                        }
-                        className="p-1 text-[#BB1F34] hover:bg-[#BB1F34]/10 rounded-lg cursor-pointer ml-1"
+                        onClick={() => cambiarCantidad(item.producto.id, -item.cantidad)}
+                        className="p-1 text-[#BB1F34] cursor-pointer"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
@@ -458,376 +515,372 @@ export default function PuntoDeVentaPage() {
               </div>
             )}
 
-            {/* Selector: Consumidor Final vs Datos para Facturación */}
-            <div className="pt-2 border-t border-[#D9C090] space-y-2.5">
-              <p className="text-xs font-bold uppercase text-[#875C38] flex items-center gap-1">
-                <User className="w-3.5 h-3.5" /> Tipo de Comprobante
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTipoCliente("consumidor_final");
-                    setErrorCliente("");
-                  }}
-                  className={`py-2 px-2.5 rounded-xl text-xs font-bold border-2 transition-colors cursor-pointer ${
-                    tipoCliente === "consumidor_final"
-                      ? "bg-[#61340E] text-[#FBD356] border-[#61340E]"
-                      : "bg-[#FFFFFF] text-[#61340E] border-[#D9C090] hover:bg-[#D9C090]/30"
-                  }`}
-                >
-                  Consumidor Final
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTipoCliente("datos");
-                    setErrorCliente("");
-                  }}
-                  className={`py-2 px-2.5 rounded-xl text-xs font-bold border-2 transition-colors cursor-pointer ${
-                    tipoCliente === "datos"
-                      ? "bg-[#61340E] text-[#FBD356] border-[#61340E]"
-                      : "bg-[#FFFFFF] text-[#61340E] border-[#D9C090] hover:bg-[#D9C090]/30"
-                  }`}
-                >
-                  Datos para Facturación
-                </button>
-              </div>
-
-              {tipoCliente === "datos" && (
-                <div className="p-3 rounded-2xl bg-[#D9C090]/20 border border-[#D9C090] space-y-2">
-                  <input
-                    type="text"
-                    value={clienteNombre}
-                    onChange={(e) => {
-                      setClienteNombre(e.target.value);
-                      setErrorCliente("");
-                    }}
-                    placeholder="Nombre completo del cliente"
-                    className="w-full px-3 py-2 rounded-xl bg-[#FFFFFF] border border-[#D9C090] text-xs focus:border-[#BB1F34] focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={10}
-                    value={clienteIdentificacion}
-                    onChange={(e) => {
-                      const soloDigitos = e.target.value.replace(/\D/g, "").slice(0, 10);
-                      setClienteIdentificacion(soloDigitos);
-                      setErrorCliente("");
-                    }}
-                    placeholder="Cédula válida (10 dígitos)"
-                    className="w-full px-3 py-2 rounded-xl bg-[#FFFFFF] border border-[#D9C090] text-xs font-mono focus:border-[#BB1F34] focus:outline-none"
-                  />
-                  {errorCliente && (
-                    <p className="text-[11px] font-bold text-[#BB1F34]">{errorCliente}</p>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Descuento y desglose exacto al centavo */}
-            <div className="pt-2 border-t border-[#D9C090] space-y-2 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-[#875C38] text-xs font-semibold">Descuento (USD $):</span>
+            <form onSubmit={procesarVenta} className="space-y-3.5 pt-2 border-t border-[#D9C090]">
+              {/* Descuento en porcentaje */}
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-[#61340E] flex items-center gap-1">
+                  <Percent className="w-3.5 h-3.5 text-[#BB1F34]" /> Descuento (%)
+                </label>
                 <input
                   type="number"
-                  step="0.01"
                   min="0"
-                  value={descuentoDolares}
-                  onChange={(e) => setDescuentoDolares(e.target.value)}
-                  placeholder="0.00"
-                  className="w-24 text-right px-2.5 py-1 rounded-lg border border-[#D9C090] text-xs font-bold text-[#61340E]"
+                  max="100"
+                  step="1"
+                  value={descuentoPorcentaje}
+                  onChange={(e) => setDescuentoPorcentaje(e.target.value)}
+                  className="w-20 px-2.5 py-1.5 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-xs font-bold text-right text-[#61340E]"
                 />
               </div>
 
-              <div className="flex justify-between text-[#61340E]">
-                <span>Subtotal:</span>
-                <span className="font-semibold">${(subtotalCentavos / 100).toFixed(2)}</span>
-              </div>
-
-              {descuentoCentavos > 0 && (
-                <div className="flex justify-between text-[#BB1F34] text-xs">
-                  <span>Descuento aplicado:</span>
-                  <span>-${(descuentoCentavos / 100).toFixed(2)}</span>
+              {/* Resumen de valores */}
+              <div className="p-3 rounded-2xl bg-[#FAF6EE] space-y-1 text-xs text-[#61340E]">
+                <div className="flex justify-between">
+                  <span>Subtotal:</span>
+                  <span>${(subtotalCentavos / 100).toFixed(2)}</span>
                 </div>
-              )}
-
-              <div className="flex justify-between text-[#61340E]">
-                <span>IVA ({ivaPorcentaje}%):</span>
-                <span className="font-semibold">${(ivaCentavos / 100).toFixed(2)}</span>
+                {descuentoCentavos > 0 && (
+                  <div className="flex justify-between text-[#BB1F34] font-semibold">
+                    <span>Descuento ({descPctNum}%):</span>
+                    <span>-${(descuentoCentavos / 100).toFixed(2)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span>IVA ({ivaPorcentaje}%):</span>
+                  <span>${(ivaCentavos / 100).toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between font-marca text-base text-[#BB1F34] pt-1 border-t border-[#D9C090]">
+                  <span>Total a Pagar:</span>
+                  <span>${(totalCentavos / 100).toFixed(2)}</span>
+                </div>
               </div>
 
-              <div className="flex justify-between items-center pt-2 border-t-2 border-[#61340E] font-marca text-xl text-[#61340E]">
-                <span>TOTAL:</span>
-                <span className="text-[#BB1F34]">${(totalCentavos / 100).toFixed(2)}</span>
-              </div>
-            </div>
+              {/* Datos de Facturación (sin campo de ciudad) */}
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-[#61340E] flex items-center gap-1">
+                  <UserCheck className="w-3.5 h-3.5 text-[#BB1F34]" /> Datos de Factura
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTipoCliente("consumidor_final")}
+                    className={`py-1.5 px-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                      tipoCliente === "consumidor_final"
+                        ? "bg-[#61340E] text-[#FFFFFF] border-[#61340E]"
+                        : "bg-[#FAF6EE] text-[#61340E] border-[#D9C090]"
+                    }`}
+                  >
+                    Consumidor Final
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTipoCliente("datos")}
+                    className={`py-1.5 px-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                      tipoCliente === "datos"
+                        ? "bg-[#61340E] text-[#FFFFFF] border-[#61340E]"
+                        : "bg-[#FAF6EE] text-[#61340E] border-[#D9C090]"
+                    }`}
+                  >
+                    Con Datos (RUC/CI)
+                  </button>
+                </div>
 
-            <button
-              type="button"
-              disabled={carrito.length === 0}
-              onClick={abrirModalCobro}
-              className="w-full py-3.5 rounded-2xl bg-[#BB1F34] hover:bg-[#61340E] disabled:opacity-50 text-[#FFFFFF] font-bold text-base shadow-md transition-colors cursor-pointer"
-            >
-              Cobrar ${(totalCentavos / 100).toFixed(2)}
-            </button>
+                {tipoCliente === "datos" && (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex gap-2">
+                      <select
+                        value={tipoIdentificacion}
+                        onChange={(e) => {
+                          const nuevoTipo = e.target.value as "cedula" | "ruc";
+                          setTipoIdentificacion(nuevoTipo);
+                          if (nuevoTipo === "cedula" && clienteIdentificacion.length > 10) {
+                            setClienteIdentificacion(clienteIdentificacion.slice(0, 10));
+                          }
+                        }}
+                        className="px-2.5 py-2 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-xs font-bold text-[#61340E]"
+                      >
+                        <option value="cedula">Cédula</option>
+                        <option value="ruc">RUC</option>
+                      </select>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={tipoIdentificacion === "ruc" ? 13 : 10}
+                        required
+                        value={clienteIdentificacion}
+                        onChange={(e) =>
+                          setClienteIdentificacion(e.target.value.replace(/\D/g, ""))
+                        }
+                        placeholder={
+                          tipoIdentificacion === "ruc"
+                            ? "13 dígitos (ej. 1090123456001)"
+                            : "10 dígitos (ej. 1002345678)"
+                        }
+                        className="flex-1 px-3 py-2 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-xs text-[#61340E]"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      value={clienteNombre}
+                      onChange={(e) => setClienteNombre(e.target.value)}
+                      placeholder="Nombre completo o Razón Social"
+                      className="w-full px-3 py-2 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-xs text-[#61340E]"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Método de Pago */}
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-[#61340E]">Método de Pago</span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: "efectivo", label: "Efectivo", icon: Banknote },
+                      { id: "tarjeta", label: "Tarjeta", icon: CreditCard },
+                      { id: "transferencia", label: "Transf.", icon: ArrowRightLeft },
+                    ] as const
+                  ).map((m) => {
+                    const Icono = m.icon;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setMetodoPago(m.id);
+                          if (m.id === "tarjeta" && !numeroTarjeta) {
+                            setNumeroTarjeta(TARJETA_APROBADA_PRUEBA);
+                          }
+                        }}
+                        className={`py-2 px-2 rounded-xl text-xs font-bold flex flex-col items-center gap-1 border cursor-pointer ${
+                          metodoPago === m.id
+                            ? "bg-[#BB1F34] text-[#FFFFFF] border-[#BB1F34]"
+                            : "bg-[#FAF6EE] text-[#61340E] border-[#D9C090]"
+                        }`}
+                      >
+                        <Icono className="w-3.5 h-3.5" />
+                        {m.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {metodoPago === "efectivo" && (
+                  <div className="space-y-1 pt-1">
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      required
+                      value={montoRecibidoDolares}
+                      onChange={(e) => setMontoRecibidoDolares(e.target.value)}
+                      placeholder="Monto recibido ($)"
+                      className="w-full px-3 py-2 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-xs text-[#61340E]"
+                    />
+                    {recibidoCentavos >= totalCentavos && totalCentavos > 0 && (
+                      <p className="text-xs font-bold text-[#61340E]">
+                        Vuelto: ${(vueltoCentavos / 100).toFixed(2)}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {metodoPago === "tarjeta" && (
+                  <div className="space-y-2 pt-1">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setNumeroTarjeta(TARJETA_APROBADA_PRUEBA)}
+                        className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border cursor-pointer ${
+                          numeroTarjeta === TARJETA_APROBADA_PRUEBA
+                            ? "bg-[#7DCBE3]/40 text-[#61340E] border-[#61340E]"
+                            : "bg-[#FAF6EE] text-[#61340E] border-[#D9C090]"
+                        }`}
+                      >
+                        Tarjeta Aprobada
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNumeroTarjeta(TARJETA_RECHAZADA_PRUEBA)}
+                        className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border cursor-pointer ${
+                          numeroTarjeta === TARJETA_RECHAZADA_PRUEBA
+                            ? "bg-[#BB1F34]/15 text-[#BB1F34] border-[#BB1F34]"
+                            : "bg-[#FAF6EE] text-[#BB1F34] border-[#D9C090]"
+                        }`}
+                      >
+                        Tarjeta Rechazada
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      value={numeroTarjeta}
+                      onChange={(e) => setNumeroTarjeta(e.target.value)}
+                      placeholder="Número de tarjeta (13 a 19 dígitos)"
+                      className="w-full px-3 py-2 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-xs text-[#61340E]"
+                    />
+                  </div>
+                )}
+
+                {metodoPago === "transferencia" && (
+                  <input
+                    type="text"
+                    required
+                    value={referenciaTransferencia}
+                    onChange={(e) => setReferenciaTransferencia(e.target.value)}
+                    placeholder="Comprobante (ej. 984512 o TRF-984512)"
+                    className="w-full px-3 py-2 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-xs text-[#61340E]"
+                  />
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={procesando || carrito.length === 0}
+                className="w-full py-3.5 rounded-2xl bg-[#61340E] hover:bg-[#BB1F34] text-[#FFFFFF] font-bold text-sm transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {procesando ? "Procesando Cobro..." : "Emitir Factura"}
+              </button>
+            </form>
           </div>
         </div>
       </div>
 
-      {/* MODAL DE PAGO SIMULADO (MÓDULO 3) */}
-      {modalPago && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl w-full max-w-md p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="font-marca text-xl text-[#61340E]">Procesar Pago</h2>
-                <p className="text-xs text-[#875C38]">
-                  Total a cobrar:{" "}
-                  <strong className="text-[#BB1F34] text-sm">
-                    ${(totalCentavos / 100).toFixed(2)}
-                  </strong>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalPago(false)}
-                className="p-1.5 rounded-lg hover:bg-[#D9C090]/40 text-[#61340E] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Selector de 3 métodos de pago */}
-            <div className="grid grid-cols-3 gap-2 mb-5">
-              <button
-                type="button"
-                onClick={() => {
-                  setMetodoPago("efectivo");
-                  setErrorPago("");
-                }}
-                className={`p-3 rounded-2xl border-2 flex flex-col items-center gap-1 text-xs font-bold cursor-pointer transition-colors ${
-                  metodoPago === "efectivo"
-                    ? "border-[#BB1F34] bg-[#FBD356]/30 text-[#61340E]"
-                    : "border-[#D9C090] text-[#875C38]"
-                }`}
-              >
-                <Banknote className="w-5 h-5" />
-                Efectivo
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMetodoPago("tarjeta");
-                  setErrorPago("");
-                }}
-                className={`p-3 rounded-2xl border-2 flex flex-col items-center gap-1 text-xs font-bold cursor-pointer transition-colors ${
-                  metodoPago === "tarjeta"
-                    ? "border-[#BB1F34] bg-[#FBD356]/30 text-[#61340E]"
-                    : "border-[#D9C090] text-[#875C38]"
-                }`}
-              >
-                <CreditCard className="w-5 h-5" />
-                Tarjeta
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMetodoPago("transferencia");
-                  setErrorPago("");
-                }}
-                className={`p-3 rounded-2xl border-2 flex flex-col items-center gap-1 text-xs font-bold cursor-pointer transition-colors ${
-                  metodoPago === "transferencia"
-                    ? "border-[#BB1F34] bg-[#FBD356]/30 text-[#61340E]"
-                    : "border-[#D9C090] text-[#875C38]"
-                }`}
-              >
-                <ArrowRightLeft className="w-5 h-5" />
-                Transferencia
-              </button>
-            </div>
-
-            <form onSubmit={procesarCobro} className="space-y-4">
-              {metodoPago === "efectivo" && (
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-bold uppercase text-[#875C38] mb-1">
-                      Efectivo recibido (USD $)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min={(totalCentavos / 100).toFixed(2)}
-                      required
-                      value={efectivoRecibido}
-                      onChange={(e) => setEfectivoRecibido(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#D9C090] focus:border-[#BB1F34] focus:outline-none font-marca text-lg text-[#61340E]"
-                    />
-                  </div>
-                  <div className="p-3.5 rounded-2xl bg-[#7DCBE3]/30 border border-[#7DCBE3] flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase text-[#61340E]">Vuelto a entregar:</span>
-                    <span className="font-marca text-xl text-[#61340E]">
-                      ${(vueltoCentavos / 100).toFixed(2)}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {metodoPago === "tarjeta" && (
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-bold uppercase text-[#875C38] mb-1">
-                      Número de tarjeta
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={19}
-                      value={numeroTarjeta}
-                      onChange={(e) => setNumeroTarjeta(e.target.value)}
-                      placeholder="Ej. 4532015112838899"
-                      className="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#D9C090] focus:border-[#BB1F34] focus:outline-none text-sm font-mono"
-                    />
-                  </div>
-                  <div className="p-3 rounded-xl bg-[#D9C090]/25 text-xs space-y-2">
-                    <p className="text-[#61340E]">
-                      Tarjetas terminadas en <code className="text-[#BB1F34] font-bold">0000</code>{" "}
-                      simulan rechazo bancario.
-                    </p>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setNumeroTarjeta("4532015112838899")}
-                        className="px-2.5 py-1 rounded-lg bg-[#7DCBE3] text-[#61340E] font-bold cursor-pointer"
-                      >
-                        Tarjeta Válida
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setNumeroTarjeta("4532015112830000")}
-                        className="px-2.5 py-1 rounded-lg bg-[#BB1F34] text-[#FFFFFF] font-bold cursor-pointer"
-                      >
-                        Tarjeta Inválida (0000)
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-            {metodoPago === "transferencia" && (
-             <div className="space-y-2">
-               <label className="block text-xs font-bold uppercase text-[#875C38] mb-1">
-                 Número de referencia / comprobante bancario
-               </label>
-               <input
-                 type="text"
-                 required
-                 maxLength={16}
-                 value={referenciaTransf}
-                 onChange={(e) => {
-                   setReferenciaTransf(e.target.value.toUpperCase());
-                   setErrorPago("");
-                 }}
-                 placeholder="Ej. TRF-984512 o 984512"
-                 className="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#D9C090] focus:border-[#BB1F34] focus:outline-none text-sm font-mono uppercase"
-               />
-               <p className="text-[11px] text-[#875C38]">
-                 Formato válido: <strong>6 a 12 dígitos</strong> o prefijo{" "}
-                 <strong>TRF-</strong> seguido de 6 a 12 dígitos (ej. <code>984512</code> o{" "}
-                 <code>TRF-984512</code>).
-               </p>
-             </div>
-           )}
-
-              {errorPago && (
-                <div className="p-3 rounded-xl bg-[#BB1F34]/10 border border-[#BB1F34] text-[#BB1F34] text-xs font-semibold flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{errorPago}</span>
-                </div>
-              )}
-
-              <div className="flex gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalPago(false)}
-                  className="flex-1 py-2.5 rounded-xl border-2 border-[#D9C090] text-[#61340E] font-bold text-sm cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={procesando}
-                  className="flex-1 py-2.5 rounded-xl bg-[#BB1F34] hover:bg-[#61340E] text-[#FFFFFF] font-bold text-sm cursor-pointer"
-                >
-                  {procesando ? "Procesando..." : "Confirmar Pago"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL DE FACTURA EMITIDA CON ÉXITO */}
+      {/* MODAL ¡FACTURA EMITIDA! CON BOTÓN IMPRIMIR FACTURA AL LADO DE CONTINUAR EN CAJA */}
       {facturaEmitida && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFFFF] border-2 border-[#61340E] rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-4">
-            <div className="text-center">
-              <div className="w-12 h-12 rounded-full bg-[#7DCBE3] text-[#61340E] flex items-center justify-center mx-auto mb-2">
-                <CheckCircle2 className="w-7 h-7" />
-              </div>
-              <h2 className="font-marca text-xl text-[#61340E]">¡Venta y Factura Registradas!</h2>
-              <p className="text-xs text-[#875C38]">
-                Factura <strong>{facturaEmitida.numero_secuencial}</strong> emitida correctamente
+        <div className="fixed inset-0 z-50 bg-[#61340E]/45 backdrop-blur-xs flex items-center justify-center p-4 print:hidden">
+          <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl max-w-md w-full p-7 shadow-2xl text-center space-y-5">
+            <div className="w-14 h-14 rounded-full border-4 border-[#7DCBE3] text-[#7DCBE3] flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-8 h-8" />
+            </div>
+
+            <div>
+              <h2 className="font-marca text-2xl text-[#61340E]">¡Factura Emitida!</h2>
+              <p className="font-mono text-xs font-bold text-[#BB1F34] mt-1">
+                N.º {facturaEmitida.numero_secuencial}
               </p>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#D9C090]/20 border border-[#D9C090] text-xs space-y-1.5">
+            <div className="bg-[#FAF6EE] rounded-2xl p-4 text-left space-y-1.5 text-xs text-[#61340E]">
               <p>
-             <strong>Cliente:</strong> {facturaEmitida.cliente_nombre}
-             {facturaEmitida.cliente_identificacion &&
-             facturaEmitida.cliente_identificacion !== "9999999999999" &&
-             facturaEmitida.cliente_nombre.toLowerCase() !== "consumidor final"
-               ? ` (${facturaEmitida.cliente_identificacion})`
-               : ""}
-           </p>
-              <p>
-                <strong>Forma de pago:</strong> {facturaEmitida.metodo_pago.toUpperCase()} (
-                {facturaEmitida.referencia})
+                <strong>Cliente:</strong> {facturaEmitida.cliente_nombre}
+                {facturaEmitida.cliente_identificacion
+                  ? ` (${facturaEmitida.cliente_identificacion})`
+                  : ""}
               </p>
-              {facturaEmitida.metodo_pago === "efectivo" && (
+              <p>
+                <strong>Método de pago:</strong>{" "}
+                {facturaEmitida.metodo_pago.toUpperCase()} ({facturaEmitida.referencia})
+              </p>
+              {facturaEmitida.descuento_centavos > 0 && (
                 <p>
-                  <strong>Vuelto entregado:</strong> $
-                  {(facturaEmitida.vuelto_centavos / 100).toFixed(2)}
+                  <strong>Descuento ({facturaEmitida.descuento_porcentaje}%):</strong> -$
+                  {(facturaEmitida.descuento_centavos / 100).toFixed(2)}
                 </p>
               )}
-              <div className="pt-2 border-t border-[#D9C090] flex justify-between font-bold text-sm text-[#BB1F34]">
-                <span>Total Facturado:</span>
-                <span>${(facturaEmitida.total_centavos / 100).toFixed(2)}</span>
-              </div>
+              {facturaEmitida.metodo_pago === "efectivo" &&
+                facturaEmitida.vuelto_centavos > 0 && (
+                  <p>
+                    <strong>Vuelto entregado:</strong> $
+                    {(facturaEmitida.vuelto_centavos / 100).toFixed(2)}
+                  </p>
+                )}
+              <p className="font-marca text-lg text-[#BB1F34] pt-1">
+                Total Facturado: ${(facturaEmitida.total_centavos / 100).toFixed(2)}
+              </p>
             </div>
 
-            <div className="flex gap-2.5">
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                onClick={imprimirFacturaDirecta}
+                className="py-3.5 px-4 rounded-2xl bg-[#FBD356] hover:bg-[#FBD356]/80 text-[#61340E] font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                Imprimir Factura
+              </button>
+
               <button
                 type="button"
                 onClick={() => setFacturaEmitida(null)}
-                className="flex-1 py-2.5 rounded-xl border-2 border-[#D9C090] text-[#61340E] font-bold text-sm cursor-pointer"
+                className="py-3.5 px-4 rounded-2xl bg-[#61340E] hover:bg-[#BB1F34] text-[#FFFFFF] font-bold text-sm transition-colors cursor-pointer"
               >
-                Nueva Venta
+                Continuar en Caja
               </button>
-              <Link
-                href="/gestion/facturas"
-                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[#61340E] hover:bg-[#BB1F34] text-[#FFFFFF] font-bold text-sm"
-              >
-                <FileText className="w-4 h-4" />
-                Ver / Imprimir Factura
-              </Link>
             </div>
           </div>
         </div>
       )}
-    </div>
+
+      {/* COMPROBANTE LISTO PARA IMPRESIÓN DIRECTA */}
+      {facturaEmitida && (
+        <div className="hidden print:block max-w-md mx-auto p-6 text-[#000000] font-sans text-xs space-y-4">
+          <div className="text-center border-b border-black pb-3">
+            <h1 className="text-lg font-bold uppercase">Heladería y Cafetería La Rosinelda</h1>
+            <p>Ibarra, Imbabura • Ecuador</p>
+            <p className="font-mono font-bold mt-1">
+              FACTURA N.º {facturaEmitida.numero_secuencial}
+            </p>
+            <p>Fecha: {facturaEmitida.fecha}</p>
+          </div>
+
+          <div className="space-y-1 border-b border-black pb-3">
+            <p>
+              <strong>Cliente:</strong> {facturaEmitida.cliente_nombre}
+            </p>
+            {facturaEmitida.cliente_identificacion && (
+              <p>
+                <strong>Cédula / RUC:</strong> {facturaEmitida.cliente_identificacion}
+              </p>
+            )}
+            <p>
+              <strong>Cajero:</strong> {facturaEmitida.cajero}
+            </p>
+            <p>
+              <strong>Pago:</strong> {facturaEmitida.metodo_pago.toUpperCase()} (
+              {facturaEmitida.referencia})
+            </p>
+          </div>
+
+          <table className="w-full text-left border-b border-black pb-3">
+            <thead>
+              <tr className="border-b border-black">
+                <th className="py-1">Cant.</th>
+                <th className="py-1">Descripción</th>
+                <th className="py-1 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {facturaEmitida.items.map((it, i) => (
+                <tr key={i}>
+                  <td className="py-1">{it.cantidad}</td>
+                  <td className="py-1">{it.producto_nombre}</td>
+                  <td className="py-1 text-right">
+                    ${(it.subtotal_centavos / 100).toFixed(2)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <div className="space-y-1 text-right">
+            <p>Subtotal: ${(facturaEmitida.subtotal_centavos / 100).toFixed(2)}</p>
+            {facturaEmitida.descuento_centavos > 0 && (
+              <p>
+                Descuento ({facturaEmitida.descuento_porcentaje}%): -$
+                {(facturaEmitida.descuento_centavos / 100).toFixed(2)}
+              </p>
+            )}
+            <p>
+              IVA ({facturaEmitida.iva_porcentaje}%): $
+              {(facturaEmitida.iva_centavos / 100).toFixed(2)}
+            </p>
+            <p className="text-sm font-bold pt-1">
+              TOTAL PAGADO: ${(facturaEmitida.total_centavos / 100).toFixed(2)}
+            </p>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

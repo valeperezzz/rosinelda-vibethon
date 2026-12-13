@@ -1,18 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Plus,
-  Pencil,
-  Upload,
-  CheckCircle2,
-  XCircle,
   IceCream,
+  Plus,
   Search,
-  X,
+  Pencil,
   Trash2,
+  Eye,
+  EyeOff,
+  Tag,
+  X,
+  Check,
+  AlertCircle,
+  Layers,
+  Image as ImageIcon,
 } from "lucide-react";
+
+interface RecetaItem {
+  insumo_id: number;
+  insumo_nombre?: string;
+  unidad?: string;
+  cantidad_requerida: number;
+}
 
 interface Producto {
   id: number;
@@ -22,47 +33,117 @@ interface Producto {
   precio_centavos: number;
   imagen_url: string;
   activo: boolean;
+  receta?: RecetaItem[];
 }
 
-const CATEGORIAS = ["Copas", "Sabores", "Conos", "Toppings", "Bebidas", "Cafetería y Sal"];
+interface InsumoOption {
+  id: number;
+  nombre: string;
+  unidad: string;
+  stock_actual: number;
+}
+
+const CATEGORIAS_BASE = [
+  "Helados",
+  "Copas",
+  "Cafetería y Sal",
+  "Bebidas",
+  "Extras",
+];
+
+async function leerJsonSeguro(res: Response) {
+  const texto = await res.text();
+  if (!texto) return {};
+  try {
+    return JSON.parse(texto);
+  } catch {
+    return {};
+  }
+}
 
 export default function CatalogoPage() {
   const router = useRouter();
   const [productos, setProductos] = useState<Producto[]>([]);
+  const [insumosDisponibles, setInsumosDisponibles] = useState<InsumoOption[]>([]);
+  const [esAdmin, setEsAdmin] = useState(false);
   const [cargando, setCargando] = useState(true);
-  const [filtroCat, setFiltroCat] = useState("Todas");
-  const [busqueda, setBusqueda] = useState("");
-  const [error, setError] = useState("");
-  const [mensaje, setMensaje] = useState("");
 
-  // Estado del formulario (crear o editar)
+  const [busqueda, setBusqueda] = useState("");
+  const [categoriaActiva, setCategoriaActiva] = useState("Todas");
+  const [filtroEstado, setFiltroEstado] = useState<"todos" | "activos" | "inactivos">("todos");
+
+  const [mensaje, setMensaje] = useState("");
+  const [error, setError] = useState("");
+
+  // Estado del modal de creación / edición
   const [modalAbierto, setModalAbierto] = useState(false);
+  const [guardando, setGuardando] = useState(false);
   const [editandoId, setEditandoId] = useState<number | null>(null);
+
   const [nombre, setNombre] = useState("");
   const [descripcion, setDescripcion] = useState("");
-  const [categoria, setCategoria] = useState("Sabores");
+  const [categoria, setCategoria] = useState("Helados");
   const [precioDolares, setPrecioDolares] = useState("");
-  const [imagenUrl, setImagenUrl] = useState("/rosinelda-logo.svg");
+  const [imagenUrl, setImagenUrl] = useState("");
   const [activo, setActivo] = useState(true);
-  const [subiendoImg, setSubiendoImg] = useState(false);
-  const [guardando, setGuardando] = useState(false);
+  const [recetaForm, setRecetaForm] = useState<RecetaItem[]>([]);
 
   const cargarDatos = async () => {
     setCargando(true);
     try {
-      const meRes = await fetch("/api/auth/me");
-      const meData = await meRes.json();
-      if (!meData.usuario || meData.usuario.rol !== "admin") {
-        router.push("/gestion/pos");
+      const [meRes, prodRes, invRes] = await Promise.all([
+        fetch("/api/auth/me"),
+        fetch("/api/productos"),
+        fetch("/api/inventario"),
+      ]);
+
+      const meData = await leerJsonSeguro(meRes);
+      if (!meData.usuario) {
+        router.push("/login");
         return;
       }
+      setEsAdmin(meData.usuario.rol === "admin");
 
-      const res = await fetch("/api/productos");
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Error al cargar catálogo.");
-      setProductos(data.productos || []);
+      const prodData = await leerJsonSeguro(prodRes);
+      const listaCruda = Array.isArray(prodData.productos)
+        ? prodData.productos
+        : Array.isArray(prodData)
+          ? prodData
+          : [];
+
+      const normalizados: Producto[] = listaCruda.map((p: Record<string, unknown>) => {
+        const precioCent =
+          typeof p.precio_centavos === "number"
+            ? p.precio_centavos
+            : Math.round(Number(p.precio || 0) * 100);
+
+        return {
+          id: Number(p.id),
+          nombre: String(p.nombre || ""),
+          descripcion: String(p.descripcion || ""),
+          categoria: String(p.categoria || "Helados").trim() || "Helados",
+          precio_centavos: precioCent,
+          imagen_url: String(p.imagen_url || ""),
+          activo: p.activo === true || Number(p.activo) === 1,
+          receta: Array.isArray(p.receta) ? (p.receta as RecetaItem[]) : [],
+        };
+      });
+
+      setProductos(normalizados);
+
+      const invData = await leerJsonSeguro(invRes);
+      if (Array.isArray(invData.insumos)) {
+        setInsumosDisponibles(
+          invData.insumos.map((i: Record<string, unknown>) => ({
+            id: Number(i.id),
+            nombre: String(i.nombre || ""),
+            unidad: String(i.unidad || "unid"),
+            stock_actual: Number(i.stock_actual || 0),
+          }))
+        );
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error de conexión.");
+      setError(err instanceof Error ? err.message : "Error al cargar el catálogo.");
     } finally {
       setCargando(false);
     }
@@ -72,186 +153,221 @@ export default function CatalogoPage() {
     cargarDatos();
   }, []);
 
-  const abrirCrear = () => {
+  // Combina siempre las categorías base ("Helados", "Copas", "Cafetería y Sal", "Bebidas", "Extras")
+  // más cualquier otra categoría existente en la base de datos.
+  const categoriasFiltro = useMemo(() => {
+    const setCategorias = new Set<string>(CATEGORIAS_BASE);
+    for (const prod of productos) {
+      if (prod.categoria) {
+        setCategorias.add(prod.categoria);
+      }
+    }
+    return ["Todas", ...Array.from(setCategorias)];
+  }, [productos]);
+
+  const conteoPorCategoria = useMemo(() => {
+    const mapa: Record<string, number> = { Todas: productos.length };
+    for (const prod of productos) {
+      mapa[prod.categoria] = (mapa[prod.categoria] || 0) + 1;
+    }
+    return mapa;
+  }, [productos]);
+
+  const productosFiltrados = useMemo(() => {
+    const q = busqueda.trim().toLowerCase();
+    return productos.filter((p) => {
+      const coincideCategoria =
+        categoriaActiva === "Todas" ||
+        p.categoria.toLowerCase() === categoriaActiva.toLowerCase();
+
+      const coincideEstado =
+        filtroEstado === "todos" ||
+        (filtroEstado === "activos" && p.activo) ||
+        (filtroEstado === "inactivos" && !p.activo);
+
+      const coincideTexto =
+        !q ||
+        p.nombre.toLowerCase().includes(q) ||
+        p.descripcion.toLowerCase().includes(q) ||
+        p.categoria.toLowerCase().includes(q);
+
+      return coincideCategoria && coincideEstado && coincideTexto;
+    });
+  }, [productos, categoriaActiva, filtroEstado, busqueda]);
+
+  const abrirModalNuevo = () => {
     setEditandoId(null);
     setNombre("");
     setDescripcion("");
-    setCategoria("Sabores");
+    setCategoria(categoriaActiva !== "Todas" ? categoriaActiva : "Helados");
     setPrecioDolares("");
-    setImagenUrl("/rosinelda-logo.svg");
+    setImagenUrl("");
     setActivo(true);
+    setRecetaForm([]);
     setError("");
     setModalAbierto(true);
   };
 
-  const abrirEditar = (prod: Producto) => {
+  const abrirModalEditar = (prod: Producto) => {
     setEditandoId(prod.id);
     setNombre(prod.nombre);
     setDescripcion(prod.descripcion);
-    setCategoria(prod.categoria);
+    setCategoria(prod.categoria || "Helados");
     setPrecioDolares((prod.precio_centavos / 100).toFixed(2));
     setImagenUrl(prod.imagen_url);
     setActivo(prod.activo);
+    setRecetaForm(
+      prod.receta
+        ? prod.receta.map((r) => ({
+            insumo_id: Number(r.insumo_id),
+            insumo_nombre: r.insumo_nombre,
+            unidad: r.unidad,
+            cantidad_requerida: Number(r.cantidad_requerida),
+          }))
+        : []
+    );
     setError("");
     setModalAbierto(true);
   };
 
-  const optimizarImagen = (file: File): Promise<File> => {
-    return new Promise((resolve, reject) => {
-      if (file.type === "image/svg+xml" || file.size <= 1.5 * 1024 * 1024) {
-        resolve(file);
-        return;
-      }
-
-      const img = new Image();
-      const objectUrl = URL.createObjectURL(file);
-
-      img.onload = () => {
-        URL.revokeObjectURL(objectUrl);
-        const MAX_LADO = 1200;
-        let { width, height } = img;
-
-        if (width > MAX_LADO || height > MAX_LADO) {
-          if (width > height) {
-            height = Math.round((height * MAX_LADO) / width);
-            width = MAX_LADO;
-          } else {
-            width = Math.round((width * MAX_LADO) / height);
-            height = MAX_LADO;
-          }
-        }
-
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          resolve(file);
-          return;
-        }
-
-        ctx.drawImage(img, 0, 0, width, height);
-        canvas.toBlob(
-          (blob) => {
-            if (!blob) {
-              resolve(file);
-              return;
-            }
-            const nombreBase = file.name.replace(/\.[^/.]+$/, "");
-            resolve(new File([blob], `${nombreBase}.jpg`, { type: "image/jpeg" }));
-          },
-          "image/jpeg",
-          0.85
-        );
-      };
-
-      img.onerror = () => {
-        URL.revokeObjectURL(objectUrl);
-        reject(new Error("No se pudo procesar la imagen seleccionada."));
-      };
-
-      img.src = objectUrl;
-    });
+  const agregarFilaReceta = () => {
+    if (insumosDisponibles.length === 0) return;
+    const primero = insumosDisponibles[0];
+    setRecetaForm((prev) => [
+      ...prev,
+      {
+        insumo_id: primero.id,
+        insumo_nombre: primero.nombre,
+        unidad: primero.unidad,
+        cantidad_requerida: 1,
+      },
+    ]);
   };
 
-  const manejarSubidaImagen = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const actualizarFilaReceta = (index: number, insumoId: number, cantidad: number) => {
+    const info = insumosDisponibles.find((i) => i.id === insumoId);
+    setRecetaForm((prev) =>
+      prev.map((item, idx) =>
+        idx === index
+          ? {
+              insumo_id: insumoId,
+              insumo_nombre: info?.nombre || item.insumo_nombre,
+              unidad: info?.unidad || item.unidad,
+              cantidad_requerida: cantidad,
+            }
+          : item
+      )
+    );
+  };
 
-    setSubiendoImg(true);
-    setError("");
-    try {
-      const archivoListo = await optimizarImagen(file);
-      const formData = new FormData();
-      formData.append("file", archivoListo);
-
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "No se pudo subir la imagen.");
-
-      setImagenUrl(data.url);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error subiendo imagen.");
-    } finally {
-      setSubiendoImg(false);
-    }
+  const eliminarFilaReceta = (index: number) => {
+    setRecetaForm((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const guardarProducto = async (e: React.FormEvent) => {
     e.preventDefault();
-    const precioFloat = parseFloat(precioDolares);
-    if (isNaN(precioFloat) || precioFloat <= 0) {
-      setError("Ingresa un precio válido mayor a $0.00.");
+    setError("");
+
+    const precioNum = parseFloat(precioDolares);
+    if (!nombre.trim()) {
+      setError("Ingresa el nombre del producto.");
+      return;
+    }
+    if (isNaN(precioNum) || precioNum < 0) {
+      setError("Ingresa un precio válido en dólares.");
       return;
     }
 
+    const precioCentavos = Math.round(precioNum * 100);
+    const recetaValida = recetaForm.filter(
+      (r) => Number(r.insumo_id) > 0 && Number(r.cantidad_requerida) > 0
+    );
+
     setGuardando(true);
-    setError("");
     try {
+      const metodo = editandoId ? "PATCH" : "POST";
       const payload = {
-        id: editandoId,
-        nombre,
-        descripcion,
-        categoria,
-        precio_centavos: Math.round(precioFloat * 100),
-        imagen_url: imagenUrl,
-        activo,
+        ...(editandoId ? { id: editandoId } : {}),
+        nombre: nombre.trim(),
+        descripcion: descripcion.trim(),
+        categoria: categoria.trim() || "Helados",
+        precio_centavos: precioCentavos,
+        precio: Number((precioCentavos / 100).toFixed(2)),
+        imagen_url: imagenUrl.trim(),
+        activo: activo ? 1 : 0,
+        receta: recetaValida,
       };
 
       const res = await fetch("/api/productos", {
-        method: editandoId ? "PUT" : "POST",
+        method: metodo,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Error guardando producto.");
+      const data = await leerJsonSeguro(res);
+
+      if (!res.ok) {
+        throw new Error(data.error || "No se pudo guardar el producto.");
+      }
 
       setModalAbierto(false);
-      setMensaje(editandoId ? "Producto actualizado correctamente." : "Producto creado en el catálogo.");
-      setTimeout(() => setMensaje(""), 3000);
+      setMensaje(
+        editandoId
+          ? `Producto "${nombre.trim()}" actualizado correctamente.`
+          : `Producto "${nombre.trim()}" agregado al catálogo.`
+      );
+      setTimeout(() => setMensaje(""), 4000);
       await cargarDatos();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al guardar.");
+      setError(err instanceof Error ? err.message : "Error guardando producto.");
     } finally {
       setGuardando(false);
     }
   };
 
-  const alternarActivo = async (prod: Producto) => {
+  const alternarEstado = async (prod: Producto) => {
+    setError("");
     try {
       const res = await fetch("/api/productos", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: prod.id, activo: !prod.activo }),
+        body: JSON.stringify({
+          id: prod.id,
+          nombre: prod.nombre,
+          descripcion: prod.descripcion,
+          categoria: prod.categoria,
+          precio_centavos: prod.precio_centavos,
+          precio: Number((prod.precio_centavos / 100).toFixed(2)),
+          imagen_url: prod.imagen_url,
+          activo: prod.activo ? 0 : 1,
+          solo_estado: true,
+        }),
       });
-      if (!res.ok) throw new Error("No se pudo cambiar el estado.");
+      const data = await leerJsonSeguro(res);
+      if (!res.ok) throw new Error(data.error || "No se pudo cambiar el estado.");
+
+      setMensaje(
+        `${prod.nombre} ahora está ${!prod.activo ? "activo en caja" : "oculto del menú"}.`
+      );
+      setTimeout(() => setMensaje(""), 3500);
       await cargarDatos();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error cambiando estado.");
+      setError(err instanceof Error ? err.message : "Error cambiando disponibilidad.");
     }
   };
 
   const eliminarProducto = async (prod: Producto) => {
-    if (prod.activo) return;
-    const confirmar = window.confirm(
-      `¿Seguro que deseas eliminar permanentemente "${prod.nombre}" del catálogo?`
-    );
-    if (!confirmar) return;
-
+    if (!window.confirm(`¿Deseas eliminar "${prod.nombre}" del catálogo?`)) return;
     setError("");
     try {
-      const res = await fetch("/api/productos", {
+      const res = await fetch(`/api/productos?id=${prod.id}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: prod.id }),
       });
-      const data = await res.json();
+      const data = await leerJsonSeguro(res);
       if (!res.ok) throw new Error(data.error || "No se pudo eliminar el producto.");
 
-      setMensaje(`"${prod.nombre}" eliminado del catálogo.`);
+      setMensaje(`Producto "${prod.nombre}" eliminado.`);
       setTimeout(() => setMensaje(""), 3500);
       await cargarDatos();
     } catch (err) {
@@ -259,91 +375,116 @@ export default function CatalogoPage() {
     }
   };
 
-  const totalDesactivados = productos.filter((p) => !p.activo).length;
-
-  const productosFiltrados = productos
-    .filter((p) => {
-      const coincideCat =
-        filtroCat === "Desactivados"
-          ? !p.activo
-          : filtroCat === "Todas" || p.categoria === filtroCat;
-      const coincideTexto =
-        p.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
-        p.descripcion.toLowerCase().includes(busqueda.toLowerCase());
-      return coincideCat && coincideTexto;
-    })
-    .sort((a, b) => Number(b.activo) - Number(a.activo));
-
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       {/* Encabezado */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-6 shadow-sm">
+      <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#7DCBE3]/40 text-[#61340E] text-xs font-bold uppercase">
-            <IceCream className="w-3.5 h-3.5" /> Módulo 1 • Catálogo
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold uppercase">
+            <IceCream className="w-3.5 h-3.5" /> Menú y Recetas • La Rosinelda
           </span>
           <h1 className="font-marca text-2xl md:text-3xl text-[#61340E] mt-1">
-            Catálogo de La Rosinelda
+            Catálogo de Productos
           </h1>
           <p className="text-sm text-[#875C38]">
-            Los cambios de precio o disponibilidad se reflejan al instante en el POS y el sitio público.
+            Administra helados de paila, copas especiales, cafetería, bebidas y extras disponibles en caja.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={abrirCrear}
-          className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#BB1F34] hover:bg-[#61340E] text-[#FFFFFF] font-bold shadow-md transition-colors cursor-pointer text-sm"
-        >
-          <Plus className="w-5 h-5" />
-          Nuevo Producto
-        </button>
+        {esAdmin && (
+          <button
+            type="button"
+            onClick={abrirModalNuevo}
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#BB1F34] hover:bg-[#61340E] text-[#FFFFFF] text-sm font-bold shadow-xs transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Nuevo Producto
+          </button>
+        )}
       </div>
 
       {mensaje && (
-        <div className="p-4 rounded-2xl bg-[#7DCBE3]/30 border border-[#7DCBE3] text-[#61340E] font-semibold text-sm">
-          {mensaje}
+        <div className="p-4 rounded-2xl bg-[#7DCBE3]/30 border border-[#7DCBE3] text-[#61340E] font-semibold text-sm flex items-center gap-2">
+          <Check className="w-4 h-4 shrink-0" />
+          <span>{mensaje}</span>
         </div>
       )}
 
       {error && !modalAbierto && (
-        <div className="p-4 rounded-2xl bg-[#BB1F34]/10 border border-[#BB1F34] text-[#BB1F34] font-semibold text-sm">
-          {error}
+        <div className="p-4 rounded-2xl bg-[#BB1F34]/10 border border-[#BB1F34] text-[#BB1F34] font-semibold text-sm flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
-      {/* Filtros y buscador */}
-      <div className="flex flex-col md:flex-row gap-3 justify-between">
-        <div className="flex flex-wrap gap-2">
-          {["Todas", ...CATEGORIAS, "Desactivados"].map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setFiltroCat(cat)}
-              className={`px-4 py-2 rounded-xl text-sm font-bold transition-colors cursor-pointer ${
-                filtroCat === cat
-                  ? cat === "Desactivados"
-                    ? "bg-[#BB1F34] text-[#FFFFFF]"
-                    : "bg-[#61340E] text-[#FBD356]"
-                  : cat === "Desactivados"
-                  ? "bg-[#BB1F34]/10 text-[#BB1F34] border border-[#BB1F34]/40 hover:bg-[#BB1F34]/20"
-                  : "bg-[#FFFFFF] text-[#61340E] border border-[#D9C090] hover:bg-[#D9C090]/40"
-              }`}
-            >
-              {cat === "Desactivados" ? `Desactivados (${totalDesactivados})` : cat}
-            </button>
-          ))}
+      {/* Barra de búsqueda y pestañas de categorías */}
+      <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-5 shadow-xs space-y-4">
+        <div className="flex flex-col md:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-[#875C38] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar producto por nombre, descripción o categoría..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-sm text-[#61340E] placeholder:text-[#875C38]/70 focus:outline-none focus:border-[#BB1F34]"
+            />
+          </div>
+
+          <div className="inline-flex p-1 rounded-xl bg-[#FAF6EE] border border-[#D9C090] self-start">
+            {(
+              [
+                { id: "todos", label: "Todos" },
+                { id: "activos", label: "Activos" },
+                { id: "inactivos", label: "Inactivos" },
+              ] as const
+            ).map((est) => (
+              <button
+                key={est.id}
+                type="button"
+                onClick={() => setFiltroEstado(est.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  filtroEstado === est.id
+                    ? "bg-[#61340E] text-[#FFFFFF]"
+                    : "text-[#61340E] hover:bg-[#FBD356]/50"
+                }`}
+              >
+                {est.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="relative w-full md:w-72">
-          <Search className="w-4 h-4 text-[#875C38] absolute left-3.5 top-3" />
-          <input
-            type="text"
-            value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar producto..."
-            className="w-full pl-10 pr-4 py-2 rounded-xl bg-[#FFFFFF] border border-[#D9C090] focus:border-[#BB1F34] focus:outline-none text-sm text-[#61340E]"
-          />
+        {/* Pestañas de categorías (incluye Copas y Extras) */}
+        <div className="flex flex-wrap items-center gap-2">
+          {categoriasFiltro.map((cat) => {
+            const seleccionada = categoriaActiva === cat;
+            const cantidad = conteoPorCategoria[cat] || 0;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoriaActiva(cat)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                  seleccionada
+                    ? "bg-[#BB1F34] text-[#FFFFFF] shadow-xs"
+                    : "bg-[#FAF6EE] border border-[#D9C090] text-[#61340E] hover:bg-[#FBD356]/50"
+                }`}
+              >
+                <Tag className="w-3.5 h-3.5" />
+                <span>{cat === "Copas" ? "Copas Especiales" : cat}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                    seleccionada
+                      ? "bg-[#FFFFFF]/20 text-[#FFFFFF]"
+                      : "bg-[#D9C090]/50 text-[#61340E]"
+                  }`}
+                >
+                  {cantidad}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -351,94 +492,137 @@ export default function CatalogoPage() {
       {cargando ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {[1, 2, 3, 4, 5, 6].map((n) => (
-            <div key={n} className="h-72 rounded-3xl bg-[#FFFFFF] border border-[#D9C090] animate-pulse" />
+            <div
+              key={n}
+              className="h-64 rounded-3xl bg-[#FFFFFF] border-2 border-[#D9C090] animate-pulse"
+            />
           ))}
+        </div>
+      ) : productosFiltrados.length === 0 ? (
+        <div className="bg-[#FFFFFF] border-2 border-dashed border-[#D9C090] rounded-3xl p-12 text-center space-y-3">
+          <IceCream className="w-10 h-10 text-[#BB1F34] mx-auto" />
+          <h3 className="font-marca text-lg text-[#61340E]">
+            No se encontraron productos en esta vista
+          </h3>
+          <p className="text-xs text-[#875C38] max-w-md mx-auto">
+            Prueba limpiando el buscador, seleccionando la pestaña &ldquo;Todas&rdquo; o agregando un nuevo producto a esta categoría.
+          </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {productosFiltrados.map((prod) => (
             <div
               key={prod.id}
-              className={`bg-[#FFFFFF] border-2 rounded-3xl overflow-hidden shadow-sm transition-all flex flex-col justify-between ${
-                prod.activo ? "border-[#D9C090]" : "border-[#D9C090]/50 opacity-70"
+              className={`bg-[#FFFFFF] border-2 rounded-3xl overflow-hidden shadow-xs flex flex-col justify-between transition-opacity ${
+                prod.activo ? "border-[#D9C090]" : "border-[#D9C090]/60 opacity-75"
               }`}
             >
               <div>
-                <div className="relative h-44 bg-[#D9C090]/30 overflow-hidden">
-                  <img
-                    src={prod.imagen_url}
-                    alt={prod.nombre}
-                    className="w-full h-full object-cover"
-                  />
-                  <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-[#61340E]/90 text-[#FBD356] text-xs font-bold">
-                    {prod.categoria}
+                {/* Imagen o cabecera visual */}
+                <div className="relative h-40 bg-[#FAF6EE] border-b border-[#D9C090]/60 flex items-center justify-center overflow-hidden">
+                  {prod.imagen_url ? (
+                    <img
+                      src={prod.imagen_url}
+                      alt={prod.nombre}
+                      className="w-full h-full object-cover"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.display = "none";
+                      }}
+                    />
+                  ) : (
+                    <IceCream className="w-12 h-12 text-[#D9C090]" />
+                  )}
+
+                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#FBD356] text-[#61340E] text-[11px] font-bold shadow-xs">
+                    {prod.categoria === "Copas" ? "Copas Especiales" : prod.categoria}
                   </span>
+
                   <span
-                    className={`absolute top-3 right-3 px-2.5 py-1 rounded-full text-xs font-bold ${
+                    className={`absolute top-3 right-3 px-2.5 py-1 rounded-full text-[11px] font-bold ${
                       prod.activo
                         ? "bg-[#7DCBE3] text-[#61340E]"
-                        : "bg-[#BB1F34] text-[#FFFFFF]"
+                        : "bg-[#61340E] text-[#FFFFFF]"
                     }`}
                   >
                     {prod.activo ? "Activo" : "Inactivo"}
                   </span>
                 </div>
 
-                <div className="p-5">
+                {/* Detalle */}
+                <div className="p-5 space-y-2">
                   <div className="flex items-start justify-between gap-2">
-                    <h2 className="font-marca text-lg text-[#61340E] leading-snug">
+                    <h3 className="font-marca text-lg text-[#61340E] leading-snug">
                       {prod.nombre}
-                    </h2>
+                    </h3>
                     <span className="font-marca text-xl text-[#BB1F34] shrink-0">
                       ${(prod.precio_centavos / 100).toFixed(2)}
                     </span>
                   </div>
-                  <p className="text-sm text-[#875C38] mt-1.5 line-clamp-2">
-                    {prod.descripcion || "Producto artesanal de La Rosinelda."}
+
+                  <p className="text-xs text-[#875C38] line-clamp-2">
+                    {prod.descripcion || "Preparación artesanal de La Rosinelda."}
                   </p>
+
+                  {prod.receta && prod.receta.length > 0 && (
+                    <div className="pt-2">
+                      <p className="text-[11px] font-bold text-[#61340E] flex items-center gap-1 mb-1">
+                        <Layers className="w-3 h-3 text-[#BB1F34]" /> Insumos vinculados:
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        {prod.receta.map((r, i) => (
+                          <span
+                            key={`${prod.id}-rec-${i}`}
+                            className="px-2 py-0.5 rounded-md bg-[#FAF6EE] border border-[#D9C090] text-[10px] text-[#61340E]"
+                          >
+                            {r.insumo_nombre || `Insumo #${r.insumo_id}`} ({r.cantidad_requerida}{" "}
+                            {r.unidad || ""})
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="px-5 pb-5 pt-2 flex flex-wrap items-center gap-2 border-t border-[#D9C090]/40">
-                <button
-                  type="button"
-                  onClick={() => abrirEditar(prod)}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#FBD356] hover:bg-[#FBD356]/80 text-[#61340E] text-xs font-bold transition-colors cursor-pointer"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  Editar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => alternarActivo(prod)}
-                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                    prod.activo
-                      ? "bg-[#875C38]/15 hover:bg-[#BB1F34] text-[#61340E] hover:text-[#FFFFFF]"
-                      : "bg-[#7DCBE3] hover:bg-[#7DCBE3]/80 text-[#61340E]"
-                  }`}
-                >
-                  {prod.activo ? (
-                    <>
-                      <XCircle className="w-3.5 h-3.5" /> Desactivar
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Activar
-                    </>
-                  )}
-                </button>
-                {!prod.activo && (
+              {/* Acciones */}
+              {esAdmin && (
+                <div className="px-5 py-3 bg-[#FAF6EE] border-t border-[#D9C090]/60 flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => eliminarProducto(prod)}
-                    className="inline-flex items-center justify-center gap-1 py-2 px-3 rounded-xl bg-[#BB1F34] hover:bg-[#61340E] text-[#FFFFFF] text-xs font-bold transition-colors cursor-pointer"
-                    title="Eliminar producto desactivado"
+                    onClick={() => alternarEstado(prod)}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#61340E] hover:text-[#BB1F34] cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Eliminar
+                    {prod.activo ? (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5" /> Ocultar
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3.5 h-3.5" /> Activar
+                      </>
+                    )}
                   </button>
-                )}
-              </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => abrirModalEditar(prod)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#FBD356] hover:bg-[#FBD356]/80 text-[#61340E] text-xs font-bold cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Editar
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => eliminarProducto(prod)}
+                      className="p-1.5 rounded-xl bg-[#BB1F34]/10 hover:bg-[#BB1F34] text-[#BB1F34] hover:text-[#FFFFFF] transition-colors cursor-pointer"
+                      title="Eliminar producto"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -446,146 +630,202 @@ export default function CatalogoPage() {
 
       {/* Modal Crear / Editar Producto */}
       {modalAbierto && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl w-full max-w-lg p-6 md:p-7 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-4">
+        <div className="fixed inset-0 z-50 bg-[#61340E]/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-5">
+            <div className="flex items-center justify-between border-b border-[#D9C090] pb-3">
               <h2 className="font-marca text-xl text-[#61340E]">
-                {editandoId ? "Editar Producto" : "Nuevo Producto"}
+                {editandoId ? "Editar Producto" : "Nuevo Producto del Catálogo"}
               </h2>
               <button
                 type="button"
                 onClick={() => setModalAbierto(false)}
-                className="p-1.5 rounded-lg hover:bg-[#D9C090]/40 text-[#61340E] cursor-pointer"
+                className="p-1.5 rounded-xl hover:bg-[#FAF6EE] text-[#61340E] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {error && (
+              <div className="p-3 rounded-xl bg-[#BB1F34]/10 border border-[#BB1F34] text-xs font-bold text-[#BB1F34]">
+                {error}
+              </div>
+            )}
+
             <form onSubmit={guardarProducto} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold uppercase text-[#875C38] mb-1">
-                  Nombre del producto
+                <label className="block text-xs font-bold uppercase text-[#61340E] mb-1">
+                  Nombre del Producto *
                 </label>
                 <input
                   type="text"
                   required
                   value={nombre}
                   onChange={(e) => setNombre(e.target.value)}
-                  placeholder="Ej. Copa Frisky Especial"
-                  className="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#D9C090] focus:border-[#BB1F34] focus:outline-none text-sm"
+                  placeholder="Ej. Copa Rosinelda Especial"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-sm text-[#61340E]"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold uppercase text-[#875C38] mb-1">
-                    Categoría
+                  <label className="block text-xs font-bold uppercase text-[#61340E] mb-1">
+                    Categoría *
                   </label>
                   <select
                     value={categoria}
                     onChange={(e) => setCategoria(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#D9C090] focus:border-[#BB1F34] focus:outline-none text-sm bg-[#FFFFFF]"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-sm text-[#61340E]"
                   >
-                    {CATEGORIAS.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
+                    {CATEGORIAS_BASE.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat === "Copas" ? "Copas Especiales (Copas)" : cat}
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase text-[#875C38] mb-1">
-                    Precio (USD $)
+                  <label className="block text-xs font-bold uppercase text-[#61340E] mb-1">
+                    Precio Base (USD sin IVA) *
                   </label>
                   <input
                     type="number"
                     step="0.01"
-                    min="0.05"
+                    min="0"
                     required
                     value={precioDolares}
                     onChange={(e) => setPrecioDolares(e.target.value)}
-                    placeholder="3.50"
-                    className="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#D9C090] focus:border-[#BB1F34] focus:outline-none text-sm"
+                    placeholder="3.75"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-sm text-[#61340E]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase text-[#875C38] mb-1">
+                <label className="block text-xs font-bold uppercase text-[#61340E] mb-1">
                   Descripción
                 </label>
                 <textarea
                   rows={2}
                   value={descripcion}
                   onChange={(e) => setDescripcion(e.target.value)}
-                  placeholder="Ingredientes, presentación o detalles..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#D9C090] focus:border-[#BB1F34] focus:outline-none text-sm"
+                  placeholder="Ingredientes, presentación o detalles para el cliente..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-sm text-[#61340E]"
                 />
               </div>
 
-              {/* Subida real de imagen a Vercel Blob */}
               <div>
-                <label className="block text-xs font-bold uppercase text-[#875C38] mb-1">
-                  Imagen del Producto (Vercel Blob)
+                <label className="block text-xs font-bold uppercase text-[#61340E] mb-1 flex items-center gap-1">
+                  <ImageIcon className="w-3.5 h-3.5 text-[#BB1F34]" /> URL de Imagen (opcional)
                 </label>
-                <div className="flex items-center gap-4 p-3 rounded-2xl border-2 border-dashed border-[#D9C090] bg-[#D9C090]/15">
-                  <img
-                    src={imagenUrl}
-                    alt="Vista previa"
-                    className="w-16 h-16 rounded-xl object-cover bg-[#FFFFFF] border border-[#D9C090] shrink-0"
-                  />
-                  <div className="flex-1">
-                    <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#61340E] hover:bg-[#875C38] text-[#FFFFFF] text-xs font-bold cursor-pointer transition-colors">
-                      <Upload className="w-4 h-4" />
-                      {subiendoImg ? "Subiendo a Vercel Blob..." : "Subir foto desde PC"}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={manejarSubidaImagen}
-                        disabled={subiendoImg}
-                        className="hidden"
-                      />
-                    </label>
-                    <p className="text-[11px] text-[#875C38] mt-1 truncate max-w-[230px]">
-                      {imagenUrl}
-                    </p>
-                  </div>
-                </div>
+                <input
+                  type="text"
+                  value={imagenUrl}
+                  onChange={(e) => setImagenUrl(e.target.value)}
+                  placeholder="/productos/copa-rosinelda.jpg o https://..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-sm text-[#61340E]"
+                />
               </div>
 
-              {editandoId && (
-                <label className="flex items-center gap-2 text-sm font-semibold text-[#61340E] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={activo}
-                    onChange={(e) => setActivo(e.target.checked)}
-                    className="w-4 h-4 accent-[#BB1F34]"
-                  />
-                  Producto activo (visible en POS y sitio promocional)
-                </label>
-              )}
+              {/* Receta / Descuento automático de insumos */}
+              {insumosDisponibles.length > 0 && (
+                <div className="p-3.5 rounded-2xl bg-[#FAF6EE] border border-[#D9C090] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#61340E]">
+                      Receta / Insumos que descuenta al vender
+                    </span>
+                    <button
+                      type="button"
+                      onClick={agregarFilaReceta}
+                      className="text-xs font-bold text-[#BB1F34] hover:underline cursor-pointer"
+                    >
+                      + Agregar insumo
+                    </button>
+                  </div>
 
-              {error && (
-                <div className="p-3 rounded-xl bg-[#BB1F34]/10 border border-[#BB1F34] text-[#BB1F34] text-xs font-semibold">
-                  {error}
+                  {recetaForm.length === 0 ? (
+                    <p className="text-[11px] text-[#875C38]">
+                      Sin insumos vinculados aún.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {recetaForm.map((item, idx) => (
+                        <div key={idx} className="flex items-center gap-2">
+                          <select
+                            value={item.insumo_id}
+                            onChange={(e) =>
+                              actualizarFilaReceta(
+                                idx,
+                                Number(e.target.value),
+                                item.cantidad_requerida
+                              )
+                            }
+                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#FFFFFF] border border-[#D9C090] text-xs text-[#61340E]"
+                          >
+                            {insumosDisponibles.map((ins) => (
+                              <option key={ins.id} value={ins.id}>
+                                {ins.nombre} ({ins.unidad})
+                              </option>
+                            ))}
+                          </select>
+
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            value={item.cantidad_requerida}
+                            onChange={(e) =>
+                              actualizarFilaReceta(
+                                idx,
+                                item.insumo_id,
+                                parseFloat(e.target.value) || 0
+                              )
+                            }
+                            className="w-20 px-2 py-1.5 rounded-lg bg-[#FFFFFF] border border-[#D9C090] text-xs text-center text-[#61340E]"
+                          />
+
+                          <button
+                            type="button"
+                            onClick={() => eliminarFilaReceta(idx)}
+                            className="p-1.5 text-[#BB1F34] hover:bg-[#BB1F34]/10 rounded-lg cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
-              <div className="flex gap-2.5 pt-2">
+              <label className="flex items-center gap-2 text-xs font-bold text-[#61340E] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={activo}
+                  onChange={(e) => setActivo(e.target.checked)}
+                  className="rounded accent-[#BB1F34]"
+                />
+                Producto disponible para la venta en Punto de Venta
+              </label>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
                 <button
                   type="button"
                   onClick={() => setModalAbierto(false)}
-                  className="flex-1 py-2.5 rounded-xl border-2 border-[#D9C090] text-[#61340E] font-bold text-sm hover:bg-[#D9C090]/30 cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl bg-[#FAF6EE] border border-[#D9C090] text-xs font-bold text-[#61340E] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  disabled={guardando || subiendoImg}
-                  className="flex-1 py-2.5 rounded-xl bg-[#BB1F34] hover:bg-[#61340E] disabled:opacity-60 text-[#FFFFFF] font-bold text-sm shadow-md cursor-pointer"
+                  disabled={guardando}
+                  className="px-5 py-2.5 rounded-xl bg-[#61340E] hover:bg-[#BB1F34] text-[#FFFFFF] text-xs font-bold transition-colors cursor-pointer"
                 >
-                  {guardando ? "Guardando..." : "Guardar Producto"}
+                  {guardando
+                    ? "Guardando..."
+                    : editandoId
+                      ? "Guardar Cambios"
+                      : "Crear Producto"}
                 </button>
               </div>
             </form>
