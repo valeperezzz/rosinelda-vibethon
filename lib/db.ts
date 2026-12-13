@@ -95,16 +95,15 @@ export async function initSchema() {
       )`,
       `CREATE TABLE IF NOT EXISTS pagos (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        venta_id INTEGER,
-        metodo TEXT NOT NULL CHECK(metodo IN ('efectivo', 'tarjeta', 'transferencia')),
+        venta_id INTEGER REFERENCES ventas(id),
+        metodo TEXT NOT NULL,
         monto_centavos INTEGER NOT NULL,
         monto_recibido_centavos INTEGER NOT NULL DEFAULT 0,
         vuelto_centavos INTEGER NOT NULL DEFAULT 0,
         referencia TEXT,
-        estado TEXT NOT NULL CHECK(estado IN ('aprobado', 'rechazado')),
+        estado TEXT NOT NULL CHECK (estado IN ('aprobado', 'rechazado', 'anulado')),
         detalle_estado TEXT,
-        fecha DATETIME DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (venta_id) REFERENCES ventas(id)
+        fecha TEXT NOT NULL DEFAULT (datetime('now', '-5 hours'))
       )`,
       `CREATE TABLE IF NOT EXISTS facturas (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -129,4 +128,32 @@ export async function initSchema() {
     ],
     "write"
   );
+  // Migrar restricción CHECK de pagos en bases existentes para permitir 'anulado'
+  const tablaPagosRes = await db.execute(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'pagos'"
+  );
+  const sqlPagos = String(tablaPagosRes.rows[0]?.sql || "");
+  if (sqlPagos && !sqlPagos.includes("'anulado'")) {
+    await db.batch(
+      [
+        `CREATE TABLE pagos_nueva (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          venta_id INTEGER REFERENCES ventas(id),
+          metodo TEXT NOT NULL,
+          monto_centavos INTEGER NOT NULL,
+          monto_recibido_centavos INTEGER NOT NULL DEFAULT 0,
+          vuelto_centavos INTEGER NOT NULL DEFAULT 0,
+          referencia TEXT,
+          estado TEXT NOT NULL CHECK (estado IN ('aprobado', 'rechazado', 'anulado')),
+          detalle_estado TEXT,
+          fecha TEXT NOT NULL DEFAULT (datetime('now', '-5 hours'))
+        )`,
+        `INSERT INTO pagos_nueva (id, venta_id, metodo, monto_centavos, monto_recibido_centavos, vuelto_centavos, referencia, estado, detalle_estado, fecha)
+         SELECT id, venta_id, metodo, monto_centavos, monto_recibido_centavos, vuelto_centavos, referencia, estado, detalle_estado, fecha FROM pagos`,
+        "DROP TABLE pagos",
+        "ALTER TABLE pagos_nueva RENAME TO pagos",
+      ],
+      "write"
+    );
+  }
 }
