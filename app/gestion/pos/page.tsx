@@ -952,34 +952,69 @@ export default function PuntoDeVentaPage() {
               </p>
             </div>
 
-            <div className="bg-[#FAF6EE] rounded-2xl p-4 text-left space-y-1.5 text-xs text-[#61340E]">
-              <p>
-                <strong>Cliente:</strong> {facturaEmitida.cliente_nombre}
-                {facturaEmitida.cliente_identificacion
-                  ? ` (${facturaEmitida.cliente_identificacion})`
-                  : ""}
+            <div className="bg-[#FAF6EE] rounded-2xl p-4 text-left space-y-2.5 text-sm text-[#61340E] border border-[#D9C090]/70">
+          <p>
+            <strong>Cliente:</strong> {facturaEmitida.cliente_nombre || "Consumidor Final"}
+            {facturaEmitida.cliente_identificacion &&
+            !/^9+$/.test(facturaEmitida.cliente_identificacion)
+              ? ` (${facturaEmitida.cliente_identificacion})`
+              : ""}
+          </p>
+
+          <p>
+            <strong>Método de pago:</strong>{" "}
+            {(facturaEmitida.metodo_pago || "EFECTIVO").toUpperCase()}
+            {facturaEmitida.referencia && facturaEmitida.referencia !== "N/A"
+              ? ` (${facturaEmitida.referencia})`
+              : ""}
+          </p>
+
+          {Array.isArray(facturaEmitida.detalles) && facturaEmitida.detalles.length > 0 && (
+            <div className="pt-2 border-t border-[#D9C090]/70 space-y-1.5">
+              <p className="text-xs font-bold uppercase tracking-wide text-[#875C38]">
+                Detalle Facturado
               </p>
-              <p>
-                <strong>Método de pago:</strong>{" "}
-                {facturaEmitida.metodo_pago.toUpperCase()} ({facturaEmitida.referencia})
-              </p>
-              {facturaEmitida.descuento_centavos > 0 && (
-                <p>
-                  <strong>Descuento ({facturaEmitida.descuento_porcentaje}%):</strong> -$
-                  {(facturaEmitida.descuento_centavos / 100).toFixed(2)}
-                </p>
-              )}
-              {facturaEmitida.metodo_pago === "efectivo" &&
-                facturaEmitida.vuelto_centavos > 0 && (
-                  <p>
-                    <strong>Vuelto entregado:</strong> $
-                    {(facturaEmitida.vuelto_centavos / 100).toFixed(2)}
-                  </p>
-                )}
-              <p className="font-marca text-lg text-[#BB1F34] pt-1">
-                Total Facturado: ${(facturaEmitida.total_centavos / 100).toFixed(2)}
-              </p>
+              {facturaEmitida.detalles.map((det: {
+                producto_nombre: string;
+                cantidad: number;
+                subtotal_centavos: number;
+              }, idx: number) => (
+                <div key={idx} className="flex items-start justify-between gap-2 text-xs">
+                  <span>
+                    <strong>{det.cantidad}x</strong> {det.producto_nombre}
+                  </span>
+                  <span className="font-semibold shrink-0">
+                    ${((det.subtotal_centavos || 0) / 100).toFixed(2)}
+                  </span>
+                </div>
+              ))}
             </div>
+          )}
+
+          <div className="pt-2 border-t border-[#D9C090]/70 space-y-1 text-xs text-[#875C38]">
+            <div className="flex justify-between">
+              <span>Subtotal:</span>
+              <span>${((facturaEmitida.subtotal_centavos || 0) / 100).toFixed(2)}</span>
+            </div>
+
+            {facturaEmitida.descuento_centavos > 0 && (
+              <div className="flex justify-between text-[#BB1F34]">
+                <span>Descuento:</span>
+                <span>-${(facturaEmitida.descuento_centavos / 100).toFixed(2)}</span>
+              </div>
+            )}
+
+            <div className="flex justify-between">
+              <span>IVA ({facturaEmitida.iva_porcentaje ?? 15}%):</span>
+              <span>${((facturaEmitida.iva_centavos || 0) / 100).toFixed(2)}</span>
+            </div>
+          </div>
+
+          <p className="pt-2 border-t border-[#D9C090] text-lg font-bold text-[#BB1F34] flex items-center justify-between">
+              <span>Total Facturado:</span>
+              <span>${((facturaEmitida.total_centavos || 0) / 100).toFixed(2)}</span>
+          </p>
+        </div>
 
             <div className="grid grid-cols-2 gap-3 pt-1">
               <button

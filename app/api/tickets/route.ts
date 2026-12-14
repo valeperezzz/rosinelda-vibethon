@@ -70,6 +70,72 @@ function calcularCantidadPorUnidad(
   return 1 * repeticiones;
 }
 
+async function obtenerOcrearProductoSistema(db: ReturnType<typeof getDb>): Promise<number> {
+  const existente = await db.execute(
+    "SELECT id, activo FROM productos WHERE categoria = 'Sistema' LIMIT 1"
+  );
+
+  if (existente.rows.length > 0) {
+    const id = Number(existente.rows[0].id);
+    if (Number(existente.rows[0].activo) !== 1) {
+      await db.execute({
+        sql: "UPDATE productos SET activo = 1 WHERE id = ?",
+        args: [id],
+      });
+    }
+    return id;
+  }
+
+  const insertado = await db.execute({
+    sql: `INSERT INTO productos (nombre, descripcion, categoria, precio_centavos, imagen_url, activo)
+          VALUES (?, ?, 'Sistema', 0, '', 1)`,
+    args: [
+      "[SISTEMA] Helado Personalizado Ticket Web",
+      "Registro interno para vincular recetas y facturar tickets web sin ensuciar el catálogo",
+    ],
+  });
+
+  return Number(insertado.lastInsertRowid);
+}
+
+async function limpiarTicketsGuardadosComoProductos(
+  db: ReturnType<typeof getDb>
+): Promise<number> {
+  const sistemaId = await obtenerOcrearProductoSistema(db);
+
+  const antiguosRes = await db.execute({
+    sql: "SELECT id FROM productos WHERE nombre LIKE 'Ticket ROS-%' AND categoria != 'Sistema' AND id != ?",
+    args: [sistemaId],
+  });
+
+  if (antiguosRes.rows.length > 0) {
+    const idsAntiguos = antiguosRes.rows.map((r) => Number(r.id));
+    const placeholders = idsAntiguos.map(() => "?").join(", ");
+
+    await db.execute({
+      sql: `UPDATE venta_detalles SET producto_id = ? WHERE producto_id IN (${placeholders})`,
+      args: [sistemaId, ...idsAntiguos],
+    });
+
+    await db.execute({
+      sql: `UPDATE tickets_web SET producto_pos_id = ? WHERE producto_pos_id IN (${placeholders})`,
+      args: [sistemaId, ...idsAntiguos],
+    });
+
+    await db.execute({
+      sql: `DELETE FROM recetas WHERE producto_id IN (${placeholders})`,
+      args: [...idsAntiguos],
+    });
+
+    await db.execute({
+      sql: `DELETE FROM productos WHERE id IN (${placeholders})`,
+      args: [...idsAntiguos],
+    });
+  }
+
+  return sistemaId;
+}
+
 async function asegurarTablaTickets() {
   await initSchema();
   const db = getDb();
@@ -90,7 +156,8 @@ async function asegurarTablaTickets() {
     )`
   );
 
-  return db;
+  const sistemaId = await limpiarTicketsGuardadosComoProductos(db);
+  return { db, sistemaId };
 }
 
 function obtenerHoraEcuadorISO(): string {
@@ -101,7 +168,7 @@ function obtenerHoraEcuadorISO(): string {
 // GET: Lista tickets ordenados del más reciente al menos reciente
 export async function GET(request: Request) {
   try {
-    const db = await asegurarTablaTickets();
+    const { db } = await asegurarTablaTickets();
     const { searchParams } = new URL(request.url);
     const estado = searchParams.get("estado") || "pendiente";
 
@@ -172,7 +239,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const db = await asegurarTablaTickets();
+    const { db } = await asegurarTablaTickets();
     const creadoEn = obtenerHoraEcuadorISO();
 
     const partes = [`${baseNombre} (${sabores.join(", ")})`];
@@ -231,7 +298,7 @@ export async function POST(request: Request) {
   }
 }
 
-// PATCH: Cargar ticket en caja (POS) vinculando insumos en recetas, o marcarlo como facturado
+// PATCH: Cargar ticket en caja (POS) actualizando el puente con el detalle y precio real
 export async function PATCH(request: Request) {
   try {
     const sesion = await obtenerSesionActual();
@@ -247,7 +314,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "ID de ticket inválido." }, { status: 400 });
     }
 
-    const db = await asegurarTablaTickets();
+    const { db, sistemaId } = await asegurarTablaTickets();
     const ticketRes = await db.execute({
       sql: "SELECT * FROM tickets_web WHERE id = ?",
       args: [ticketId],
@@ -265,7 +332,12 @@ export async function PATCH(request: Request) {
         );
       }
 
+      const codigo = String(row.codigo || "");
+      const clienteNombre = String(row.cliente_nombre || "Cliente Web").trim();
       const baseNombre = String(row.base_nombre || "");
+      const descripcionCompleta = String(row.descripcion_completa || "");
+      const totalCentavos = Number(row.total_centavos || 0);
+
       let sabores: string[] = [];
       let toppings: string[] = [];
       try {
@@ -279,37 +351,29 @@ export async function PATCH(request: Request) {
         toppings = [];
       }
 
-      let productoPosId =
-        row.producto_pos_id !== null ? Number(row.producto_pos_id) : 0;
+      const detalleConCliente =
+        clienteNombre && clienteNombre.toLowerCase() !== "cliente web"
+          ? `${descripcionCompleta} (Pedido de ${clienteNombre})`
+          : descripcionCompleta;
 
-      if (productoPosId > 0) {
-        await db.execute({
-          sql: "UPDATE productos SET activo = 1, precio_centavos = ?, nombre = ? WHERE id = ?",
-          args: [
-            Number(row.total_centavos),
-            String(row.descripcion_completa),
-            productoPosId,
-          ],
-        });
-      } else {
-        const prodInsert = await db.execute({
-          sql: `INSERT INTO productos (nombre, descripcion, categoria, precio_centavos, imagen_url, activo)
-                VALUES (?, ?, 'Helados', ?, '', 1)`,
-          args: [
-            String(row.descripcion_completa),
-            `Helado personalizado generado en web por ${String(row.cliente_nombre)}`,
-            Number(row.total_centavos),
-          ],
-        });
-        productoPosId = Number(prodInsert.lastInsertRowid);
+      // Actualizar temporalmente el registro puente con el pedido y precio reales del ticket
+      await db.execute({
+        sql: `UPDATE productos
+              SET nombre = ?, descripcion = ?, precio_centavos = ?, activo = 1
+              WHERE id = ?`,
+        args: [
+          detalleConCliente,
+          `Pedido web ${codigo} de ${clienteNombre}`,
+          totalCentavos,
+          sistemaId,
+        ],
+      });
 
-        await db.execute({
-          sql: "UPDATE tickets_web SET producto_pos_id = ? WHERE id = ?",
-          args: [productoPosId, ticketId],
-        });
-      }
+      await db.execute({
+        sql: "UPDATE tickets_web SET producto_pos_id = ? WHERE id = ?",
+        args: [sistemaId, ticketId],
+      });
 
-      // 1. Consultar catálogo actual de insumos para vincular la receta del ticket
       const insumosRes = await db.execute(
         "SELECT id, nombre, unidad, stock_actual FROM insumos"
       );
@@ -328,7 +392,6 @@ export async function PATCH(request: Request) {
         const claves = extraerPalabrasClave(nombreComponente);
         if (claves.length === 0) return null;
 
-        // Priorizar insumos cuyo nombre incluya palabra clave y corresponda al tipo
         let mejorMatch = null;
         let mejorPuntaje = 0;
 
@@ -357,7 +420,6 @@ export async function PATCH(request: Request) {
         return mejorMatch;
       };
 
-      // Agrupar componentes del ticket con su conteo
       const componentes: {
         nombre: string;
         tipo: "base" | "sabor" | "topping";
@@ -376,7 +438,6 @@ export async function PATCH(request: Request) {
         componentes.push({ nombre: top, tipo: "topping", cantidad: 1 });
       }
 
-      // Acumular cantidades requeridas por insumo_id
       const recetaAcumulada = new Map<
         number,
         { cantidad_requerida: number; stock_actual: number }
@@ -404,10 +465,9 @@ export async function PATCH(request: Request) {
         }
       }
 
-      // Reemplazar filas en tabla recetas para este producto_pos_id
       await db.execute({
         sql: "DELETE FROM recetas WHERE producto_id = ?",
-        args: [productoPosId],
+        args: [sistemaId],
       });
 
       let disponibleCalculado: number | null = null;
@@ -417,7 +477,7 @@ export async function PATCH(request: Request) {
           await db.execute({
             sql: `INSERT INTO recetas (producto_id, insumo_id, cantidad_requerida)
                   VALUES (?, ?, ?)`,
-            args: [productoPosId, insumoId, info.cantidad_requerida],
+            args: [sistemaId, insumoId, info.cantidad_requerida],
           });
           limites.push(
             info.cantidad_requerida > 0
@@ -431,19 +491,19 @@ export async function PATCH(request: Request) {
       return NextResponse.json({
         ok: true,
         producto_pos: {
-          id: productoPosId,
-          nombre: String(row.descripcion_completa),
-          descripcion: `Cliente: ${String(row.cliente_nombre)}`,
+          id: sistemaId,
+          nombre: detalleConCliente,
+          descripcion: `Cliente: ${clienteNombre}`,
           categoria: "Helados",
-          precio_centavos: Number(row.total_centavos),
+          precio_centavos: totalCentavos,
           imagen_url: "",
           activo: true,
           disponible: disponibleCalculado,
         },
         ticket: {
           id: ticketId,
-          codigo: String(row.codigo),
-          cliente_nombre: String(row.cliente_nombre),
+          codigo,
+          cliente_nombre: clienteNombre,
         },
       });
     }
@@ -454,14 +514,19 @@ export async function PATCH(request: Request) {
         args: [ticketId],
       });
 
-      const prodPosId =
-        row.producto_pos_id !== null ? Number(row.producto_pos_id) : 0;
-      if (prodPosId > 0) {
-        await db.execute({
-          sql: "UPDATE productos SET activo = 0 WHERE id = ?",
-          args: [prodPosId],
-        });
-      }
+      await db.execute({
+        sql: "DELETE FROM recetas WHERE producto_id = ?",
+        args: [sistemaId],
+      });
+
+      await db.execute({
+        sql: `UPDATE productos
+              SET nombre = '[SISTEMA] Helado Personalizado Ticket Web',
+                  descripcion = 'Registro interno para vincular recetas y facturar tickets web sin ensuciar el catálogo',
+                  precio_centavos = 0
+              WHERE id = ?`,
+        args: [sistemaId],
+      });
 
       return NextResponse.json({ ok: true });
     }

@@ -88,8 +88,11 @@ export async function GET() {
         })),
       };
     });
+      const productosVisibles = productos.filter(
+      (p) => p.categoria !== "Sistema" && !String(p.nombre || "").startsWith("Ticket ROS-")
+    );
 
-    return NextResponse.json({ productos });
+    return NextResponse.json({ productos: productosVisibles });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Error cargando productos." },
