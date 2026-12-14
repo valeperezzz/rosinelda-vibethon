@@ -13,7 +13,7 @@ function limpiarIdentificacionConsumidor(rawId: unknown): string {
   return val;
 }
 
-// GET: Historial de ventas con factura, pago y detalle de ítems
+// GET: Historial de ventas, facturas y registro completo de pagos
 export async function GET() {
   try {
     await initSchema();
@@ -65,7 +65,7 @@ export async function GET() {
 
     const ventas = ventasRes.rows.map((v) => {
       const id = Number(v.id);
-      const metodoPago = String(v.pago_metodo || "Efectivo");
+      const metodoPago = String(v.pago_metodo || "efectivo").toLowerCase();
       const referenciaPago = String(v.pago_referencia || "");
       const detalles = detallesPorVenta.get(id) || [];
       const clienteIdentificacion = limpiarIdentificacionConsumidor(
@@ -120,16 +120,65 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({ ventas });
+    // Consulta completa de pagos para el submódulo /gestion/facturas/pagos
+    const pagosRes = await db.execute(
+      `SELECT
+         p.*,
+         v.estado AS venta_estado,
+         u.nombre AS usuario_nombre,
+         f.numero_secuencial,
+         f.cliente_nombre,
+         f.cliente_identificacion,
+         f.estado AS factura_estado,
+         f.motivo_anulacion
+       FROM pagos p
+       LEFT JOIN ventas v ON p.venta_id = v.id
+       LEFT JOIN usuarios u ON v.usuario_id = u.id
+       LEFT JOIN facturas f ON f.venta_id = v.id
+       ORDER BY p.id DESC
+       LIMIT 200`
+    );
+
+    const pagos = pagosRes.rows.map((p) => {
+      const estadoOriginal = String(p.estado || "aprobado").toLowerCase();
+      const estaAnulada =
+        String(p.factura_estado || "") === "anulada" ||
+        String(p.venta_estado || "") === "anulada";
+      const estadoFinal =
+        estaAnulada && estadoOriginal === "aprobado" ? "anulado" : estadoOriginal;
+
+      return {
+        id: Number(p.id),
+        venta_id: Number(p.venta_id),
+        numero_secuencial: p.numero_secuencial ? String(p.numero_secuencial) : "Sin factura",
+        cliente_nombre: String(p.cliente_nombre || "Consumidor Final"),
+        cliente_identificacion: limpiarIdentificacionConsumidor(p.cliente_identificacion),
+        usuario_nombre: String(p.usuario_nombre || "Personal"),
+        metodo: String(p.metodo || "efectivo").toLowerCase(),
+        monto_centavos: Number(p.monto_centavos || 0),
+        monto_recibido_centavos: Number(p.monto_recibido_centavos || 0),
+        vuelto_centavos: Number(p.vuelto_centavos || 0),
+        referencia: String(p.referencia || ""),
+        estado: estadoFinal,
+        detalle_estado: estaAnulada
+          ? `Transacción anulada${
+              p.motivo_anulacion ? `: ${String(p.motivo_anulacion)}` : ""
+            }`
+          : String(p.detalle_estado || "Pago procesado correctamente"),
+        fecha: String(p.fecha || ""),
+      };
+    });
+
+    return NextResponse.json({ ventas, pagos });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Error cargando ventas." },
+      { error: err instanceof Error ? err.message : "Error cargando ventas y pagos." },
       { status: 500 }
     );
   }
 }
 
-// POST: Registrar venta, pago, factura y descontar insumos según receta
+// POST: Registrar venta, pago (aprobado o rechazado), factura y descontar insumos
 export async function POST(request: Request) {
   try {
     const sesion = await obtenerSesionActual();
@@ -207,7 +256,6 @@ export async function POST(request: Request) {
         precioUnitario = Number(prod.precio_centavos || 0);
       }
 
-      // Respaldo directo desde tickets_web si es un ítem de sistema y aún no tiene detalle o precio
       if (categoria === "Sistema" && (precioUnitario <= 0 || nombreFinal.startsWith("[SISTEMA]"))) {
         const tRes = await db.execute({
           sql: `SELECT codigo, cliente_nombre, descripcion_completa, total_centavos
@@ -295,7 +343,7 @@ export async function POST(request: Request) {
       }
     }
 
-    // 3. Calcular totales, IVA y pago
+    // 3. Calcular totales, IVA y datos de pago
     const subtotalCentavos = itemsValidados.reduce(
       (acc, it) => acc + it.subtotal_centavos,
       0
@@ -324,16 +372,54 @@ export async function POST(request: Request) {
     const totalCentavos = baseImponible + ivaCentavos;
 
     const pagoObj = body.pago && typeof body.pago === "object" ? body.pago : body;
-    const metodoPago = String(pagoObj.metodo || body.metodo_pago || "Efectivo");
+    const metodoPago = String(
+      pagoObj.metodo || body.metodo_pago || "efectivo"
+    ).toLowerCase();
     const referenciaPago = String(pagoObj.referencia || body.referencia || "").trim();
     const simularRechazo =
-      Boolean(pagoObj.simular_rechazo) || String(pagoObj.estado || "") === "rechazado";
+      Boolean(pagoObj.simular_rechazo) ||
+      Boolean(body.simular_rechazo) ||
+      String(pagoObj.estado || "").toLowerCase() === "rechazado";
 
+    const fechaEcuador = obtenerHoraEcuadorISO();
+
+    // Si es tarjeta rechazada simulada: registrar intento en ventas + pagos sin descontar stock ni emitir factura
     if (simularRechazo) {
+      const ventaRechazadaRes = await db.execute({
+        sql: `INSERT INTO ventas (
+                usuario_id, subtotal_centavos, descuento_centavos,
+                iva_porcentaje, iva_centavos, total_centavos, estado, fecha
+              ) VALUES (?, ?, ?, ?, ?, ?, 'rechazada', ?)`,
+        args: [
+          sesion.id,
+          subtotalCentavos,
+          descuentoCentavos,
+          ivaPorcentaje,
+          ivaCentavos,
+          totalCentavos,
+          fechaEcuador,
+        ],
+      });
+      const ventaRechazadaId = Number(ventaRechazadaRes.lastInsertRowid);
+
+      await db.execute({
+        sql: `INSERT INTO pagos (
+                venta_id, metodo, monto_centavos, monto_recibido_centavos,
+                vuelto_centavos, referencia, estado, detalle_estado, fecha
+              ) VALUES (?, ?, ?, 0, 0, ?, 'rechazado', 'Tarjeta rechazada por la entidad emisora (simulación)', ?)`,
+        args: [
+          ventaRechazadaId,
+          metodoPago,
+          totalCentavos,
+          referenciaPago,
+          fechaEcuador,
+        ],
+      });
+
       return NextResponse.json(
         {
           error:
-            "El pago simulado fue rechazado por la entidad emisora. Verifica el método o intenta nuevamente.",
+            "El pago con tarjeta fue rechazado por la entidad emisora. El intento quedó registrado en auditoría de pagos.",
         },
         { status: 400 }
       );
@@ -344,7 +430,7 @@ export async function POST(request: Request) {
         ? Math.round(Number(pagoObj.monto_recibido_centavos))
         : totalCentavos;
 
-    if (metodoPago === "Efectivo" && montoRecibidoCentavos < totalCentavos) {
+    if (metodoPago === "efectivo" && montoRecibidoCentavos < totalCentavos) {
       return NextResponse.json(
         {
           error: `El monto recibido ($${(montoRecibidoCentavos / 100).toFixed(
@@ -356,7 +442,6 @@ export async function POST(request: Request) {
     }
 
     const vueltoCentavos = Math.max(0, montoRecibidoCentavos - totalCentavos);
-    const fechaEcuador = obtenerHoraEcuadorISO();
 
     // 4. Insertar cabecera de venta
     const ventaRes = await db.execute({
@@ -551,7 +636,7 @@ export async function POST(request: Request) {
   }
 }
 
-// PATCH: Anular factura emitida y reintegrar el stock descontado
+// PATCH: Anular factura emitida, marcar pago anulado y reintegrar stock
 export async function PATCH(request: Request) {
   try {
     const sesion = await obtenerSesionActual();
@@ -599,6 +684,11 @@ export async function PATCH(request: Request) {
     await db.execute({
       sql: "UPDATE ventas SET estado = 'anulada' WHERE id = ?",
       args: [ventaId],
+    });
+
+    await db.execute({
+      sql: "UPDATE pagos SET estado = 'anulado', detalle_estado = ? WHERE venta_id = ?",
+      args: [`Transacción anulada: ${motivo}`, ventaId],
     });
 
     const detallesRes = await db.execute({
