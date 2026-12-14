@@ -74,6 +74,13 @@ interface FacturaEmitida {
     precio_unitario_centavos: number;
     subtotal_centavos: number;
   }[];
+  detalles?: {
+    producto_id?: number;
+    producto_nombre: string;
+    cantidad: number;
+    precio_unitario_centavos?: number;
+    subtotal_centavos: number;
+  }[];
   cajero: string;
   fecha: string;
 }

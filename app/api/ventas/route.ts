@@ -13,7 +13,79 @@ function limpiarIdentificacionConsumidor(rawId: unknown): string {
   return val;
 }
 
-// GET: Historial de ventas, facturas y registro completo de pagos
+function evaluarRechazoTarjeta(
+  body: Record<string, unknown>,
+  pagoObj: Record<string, unknown>,
+  metodoPago: string,
+  referenciaPago: string
+): { rechazada: boolean; motivo: string; ultimos4: string } {
+  if (metodoPago !== "tarjeta") {
+    return { rechazada: false, motivo: "", ultimos4: "" };
+  }
+
+  const tarjetaObj =
+    pagoObj.tarjeta && typeof pagoObj.tarjeta === "object"
+      ? (pagoObj.tarjeta as Record<string, unknown>)
+      : body.tarjeta && typeof body.tarjeta === "object"
+        ? (body.tarjeta as Record<string, unknown>)
+        : {};
+
+  const numeroRaw = String(
+    pagoObj.numero_tarjeta ??
+      pagoObj.tarjeta_numero ??
+      pagoObj.num_tarjeta ??
+      pagoObj.card_number ??
+      pagoObj.cardNumber ??
+      pagoObj.numeroTarjeta ??
+      (typeof pagoObj.tarjeta === "string" ? pagoObj.tarjeta : "") ??
+      tarjetaObj.numero ??
+      tarjetaObj.numero_tarjeta ??
+      tarjetaObj.number ??
+      body.numero_tarjeta ??
+      body.tarjeta_numero ??
+      body.num_tarjeta ??
+      body.card_number ??
+      body.cardNumber ??
+      body.numeroTarjeta ??
+      (typeof body.tarjeta === "string" ? body.tarjeta : "") ??
+      referenciaPago ??
+      ""
+  ).trim();
+
+  const digits = numeroRaw.replace(/\D/g, "");
+  const ultimos4 = digits.length >= 4 ? digits.slice(-4) : "";
+
+  // 1. Verificar longitud válida del número de tarjeta (13 a 19 dígitos)
+  if (digits.length < 13 || digits.length > 19) {
+    return {
+      rechazada: true,
+      motivo: "Número de tarjeta incorrecto: debe tener entre 13 y 19 dígitos.",
+      ultimos4,
+    };
+  }
+
+  // 2. Rechazar tarjetas con dígitos repetidos o terminaciones de prueba declinadas
+  if (
+    /^(\d)\1+$/.test(digits) ||
+    digits.endsWith("0000") ||
+    digits.endsWith("9999") ||
+    digits.endsWith("0002") ||
+    digits.endsWith("0004") ||
+    digits.endsWith("0341") ||
+    digits.endsWith("9995") ||
+    digits.endsWith("6666")
+  ) {
+    return {
+      rechazada: true,
+      motivo: `Tarjeta terminada en ${ultimos4} rechazada por la entidad emisora.`,
+      ultimos4,
+    };
+  }
+
+  return { rechazada: false, motivo: "", ultimos4 };
+}
+
+// GET: Historial de ventas facturadas y registro completo de pagos
 export async function GET() {
   try {
     await initSchema();
@@ -38,7 +110,7 @@ export async function GET() {
          p.detalle_estado AS pago_detalle_estado
        FROM ventas v
        LEFT JOIN usuarios u ON v.usuario_id = u.id
-       LEFT JOIN facturas f ON f.venta_id = v.id
+       INNER JOIN facturas f ON f.venta_id = v.id
        LEFT JOIN pagos p ON p.venta_id = v.id
        ORDER BY v.id DESC
        LIMIT 100`
@@ -120,12 +192,13 @@ export async function GET() {
       };
     });
 
-    // Consulta completa de pagos para el submódulo /gestion/facturas/pagos
+    // Consulta completa de pagos (aprobados, rechazados y anulados)
     const pagosRes = await db.execute(
       `SELECT
          p.*,
          v.estado AS venta_estado,
          u.nombre AS usuario_nombre,
+         f.id AS factura_id,
          f.numero_secuencial,
          f.cliente_nombre,
          f.cliente_identificacion,
@@ -134,7 +207,7 @@ export async function GET() {
        FROM pagos p
        LEFT JOIN ventas v ON p.venta_id = v.id
        LEFT JOIN usuarios u ON v.usuario_id = u.id
-       LEFT JOIN facturas f ON f.venta_id = v.id
+       LEFT JOIN facturas f ON f.venta_id = p.venta_id
        ORDER BY p.id DESC
        LIMIT 200`
     );
@@ -146,11 +219,22 @@ export async function GET() {
         String(p.venta_estado || "") === "anulada";
       const estadoFinal =
         estaAnulada && estadoOriginal === "aprobado" ? "anulado" : estadoOriginal;
+      const numeroFactura = p.numero_secuencial ? String(p.numero_secuencial) : null;
 
       return {
         id: Number(p.id),
         venta_id: Number(p.venta_id),
-        numero_secuencial: p.numero_secuencial ? String(p.numero_secuencial) : "Sin factura",
+        factura_id: p.factura_id ? Number(p.factura_id) : null,
+        factura_numero: numeroFactura,
+        numero_secuencial: numeroFactura,
+        factura_estado: p.factura_estado ? String(p.factura_estado) : null,
+        factura: p.factura_id
+          ? {
+              id: Number(p.factura_id),
+              numero_secuencial: numeroFactura,
+              estado: String(p.factura_estado || "emitida"),
+            }
+          : null,
         cliente_nombre: String(p.cliente_nombre || "Consumidor Final"),
         cliente_identificacion: limpiarIdentificacionConsumidor(p.cliente_identificacion),
         usuario_nombre: String(p.usuario_nombre || "Personal"),
@@ -160,11 +244,12 @@ export async function GET() {
         vuelto_centavos: Number(p.vuelto_centavos || 0),
         referencia: String(p.referencia || ""),
         estado: estadoFinal,
-        detalle_estado: estaAnulada
-          ? `Transacción anulada${
-              p.motivo_anulacion ? `: ${String(p.motivo_anulacion)}` : ""
-            }`
-          : String(p.detalle_estado || "Pago procesado correctamente"),
+        detalle_estado:
+          estadoFinal === "anulado"
+            ? `Transacción anulada${
+                p.motivo_anulacion ? `: ${String(p.motivo_anulacion)}` : ""
+              }`
+            : String(p.detalle_estado || "Pago procesado correctamente"),
         fecha: String(p.fecha || ""),
       };
     });
@@ -188,7 +273,7 @@ export async function POST(request: Request) {
 
     await initSchema();
     const db = getDb();
-    const body = await request.json();
+    const body = (await request.json()) as Record<string, unknown>;
 
     const rawItems = Array.isArray(body.items) ? body.items : [];
     if (rawItems.length === 0) {
@@ -208,7 +293,8 @@ export async function POST(request: Request) {
       subtotal_centavos: number;
     }[] = [];
 
-    for (const raw of rawItems) {
+    for (const rawItem of rawItems) {
+      const raw = rawItem as Record<string, unknown>;
       const productoId = Number(raw.producto_id ?? raw.id);
       const cantidad = Math.max(1, Math.round(Number(raw.cantidad || 1)));
       const nombreSolicitado = String(raw.nombre || raw.producto_nombre || "").trim();
@@ -289,7 +375,7 @@ export async function POST(request: Request) {
       });
     }
 
-    // 2. Calcular requerimientos totales de insumos y reportar exactamente qué ingrediente falta
+    // 2. Calcular requerimientos totales de insumos
     const consumoPorInsumo = new Map<
       number,
       {
@@ -371,25 +457,44 @@ export async function POST(request: Request) {
     const ivaCentavos = Math.round((baseImponible * ivaPorcentaje) / 100);
     const totalCentavos = baseImponible + ivaCentavos;
 
-    const pagoObj = body.pago && typeof body.pago === "object" ? body.pago : body;
+    const pagoObj =
+      body.pago && typeof body.pago === "object"
+        ? (body.pago as Record<string, unknown>)
+        : body;
     const metodoPago = String(
-      pagoObj.metodo || body.metodo_pago || "efectivo"
+      pagoObj.metodo || body.metodo_pago || body.metodo || "efectivo"
     ).toLowerCase();
-    const referenciaPago = String(pagoObj.referencia || body.referencia || "").trim();
-    const simularRechazo =
-      Boolean(pagoObj.simular_rechazo) ||
-      Boolean(body.simular_rechazo) ||
-      String(pagoObj.estado || "").toLowerCase() === "rechazado";
+    const referenciaPago = String(
+      pagoObj.referencia ??
+        pagoObj.referencia_pago ??
+        pagoObj.numero_referencia ??
+        pagoObj.voucher ??
+        pagoObj.comprobante ??
+        body.referencia ??
+        body.referencia_pago ??
+        body.numero_referencia ??
+        body.voucher ??
+        body.comprobante ??
+        ""
+    ).trim();
 
     const fechaEcuador = obtenerHoraEcuadorISO();
 
-    // Si es tarjeta rechazada simulada: registrar intento en ventas + pagos sin descontar stock ni emitir factura
-    if (simularRechazo) {
+    // Evaluar número de tarjeta
+    const evaluacionTarjeta = evaluarRechazoTarjeta(
+      body,
+      pagoObj,
+      metodoPago,
+      referenciaPago
+    );
+
+    if (evaluacionTarjeta.rechazada) {
+      // Usar 'anulada' en ventas para cumplir CHECK (estado IN ('completada', 'anulada'))
       const ventaRechazadaRes = await db.execute({
         sql: `INSERT INTO ventas (
                 usuario_id, subtotal_centavos, descuento_centavos,
                 iva_porcentaje, iva_centavos, total_centavos, estado, fecha
-              ) VALUES (?, ?, ?, ?, ?, ?, 'rechazada', ?)`,
+              ) VALUES (?, ?, ?, ?, ?, ?, 'anulada', ?)`,
         args: [
           sesion.id,
           subtotalCentavos,
@@ -402,24 +507,28 @@ export async function POST(request: Request) {
       });
       const ventaRechazadaId = Number(ventaRechazadaRes.lastInsertRowid);
 
+      const refRechazo =
+        referenciaPago ||
+        (evaluacionTarjeta.ultimos4 ? `****${evaluacionTarjeta.ultimos4}` : "RECHAZO");
+
       await db.execute({
         sql: `INSERT INTO pagos (
                 venta_id, metodo, monto_centavos, monto_recibido_centavos,
                 vuelto_centavos, referencia, estado, detalle_estado, fecha
-              ) VALUES (?, ?, ?, 0, 0, ?, 'rechazado', 'Tarjeta rechazada por la entidad emisora (simulación)', ?)`,
+              ) VALUES (?, ?, ?, 0, 0, ?, 'rechazado', ?, ?)`,
         args: [
           ventaRechazadaId,
           metodoPago,
           totalCentavos,
-          referenciaPago,
+          refRechazo,
+          evaluacionTarjeta.motivo,
           fechaEcuador,
         ],
       });
 
       return NextResponse.json(
         {
-          error:
-            "El pago con tarjeta fue rechazado por la entidad emisora. El intento quedó registrado en auditoría de pagos.",
+          error: `${evaluacionTarjeta.motivo} El intento quedó registrado en el historial de pagos.`,
         },
         { status: 400 }
       );
@@ -443,7 +552,7 @@ export async function POST(request: Request) {
 
     const vueltoCentavos = Math.max(0, montoRecibidoCentavos - totalCentavos);
 
-    // 4. Insertar cabecera de venta
+    // 4. Insertar cabecera de venta aprobada
     const ventaRes = await db.execute({
       sql: `INSERT INTO ventas (
               usuario_id, subtotal_centavos, descuento_centavos,
@@ -461,7 +570,15 @@ export async function POST(request: Request) {
     });
     const ventaId = Number(ventaRes.lastInsertRowid);
 
-    // 5. Insertar líneas de detalle con el pedido real
+    const referenciaFinal =
+      referenciaPago ||
+      (metodoPago === "tarjeta"
+        ? evaluacionTarjeta.ultimos4
+          ? `AUTH-${evaluacionTarjeta.ultimos4}-${String(ventaId).padStart(4, "0")}`
+          : `AUTH-${String(ventaId).padStart(6, "0")}`
+        : "");
+
+    // 5. Insertar líneas de detalle
     for (const item of itemsValidados) {
       await db.execute({
         sql: `INSERT INTO venta_detalles (
@@ -491,7 +608,7 @@ export async function POST(request: Request) {
         totalCentavos,
         montoRecibidoCentavos,
         vueltoCentavos,
-        referenciaPago,
+        referenciaFinal,
         fechaEcuador,
       ],
     });
@@ -499,7 +616,9 @@ export async function POST(request: Request) {
     // 7. Generar factura secuencial
     const numeroSecuencial = `001-001-${String(ventaId).padStart(9, "0")}`;
     const clienteObj =
-      body.cliente && typeof body.cliente === "object" ? body.cliente : body;
+      body.cliente && typeof body.cliente === "object"
+        ? (body.cliente as Record<string, unknown>)
+        : body;
     const clienteNombre =
       String(clienteObj.cliente_nombre || clienteObj.nombre || "").trim() ||
       "Consumidor Final";
@@ -606,7 +725,7 @@ export async function POST(request: Request) {
         cliente_direccion: clienteDireccion,
         estado: "emitida",
         metodo_pago: metodoPago,
-        referencia: referenciaPago,
+        referencia: referenciaFinal,
         subtotal_centavos: subtotalCentavos,
         descuento_centavos: descuentoCentavos,
         iva_porcentaje: ivaPorcentaje,
@@ -624,7 +743,7 @@ export async function POST(request: Request) {
         monto_centavos: totalCentavos,
         monto_recibido_centavos: montoRecibidoCentavos,
         vuelto_centavos: vueltoCentavos,
-        referencia: referenciaPago,
+        referencia: referenciaFinal,
         estado: "aprobado",
       },
     });
