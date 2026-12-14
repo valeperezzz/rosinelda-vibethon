@@ -1,5 +1,10 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+};
 
 export const metadata: Metadata = {
   title: "Rosinelda",
@@ -21,8 +26,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es" className="scroll-smooth">
-      <body className="bg-[#FAF6EE] text-[#61340E] antialiased selection:bg-[#FBD356] selection:text-[#61340E]">
+    <html lang="es" className="scroll-smooth overflow-x-hidden">
+      <body className="bg-[#FAF6EE] text-[#61340E] antialiased overflow-x-hidden selection:bg-[#FBD356] selection:text-[#61340E]">
         {children}
       </body>
     </html>

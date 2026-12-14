@@ -138,22 +138,18 @@ export default function SitioPublicoPage() {
   const [promociones, setPromociones] = useState<PromocionPublica[]>([]);
   const [cargando, setCargando] = useState(true);
 
-  // Estado del horario evaluado únicamente en el cliente
   const [estadoHorario, setEstadoHorario] = useState<{
     abierto: boolean;
     texto: string;
   } | null>(null);
 
-  // Carrusel interactivo de promociones (una por una)
   const [indicePromo, setIndicePromo] = useState(0);
 
-  // Estado del Menú Revista
   const [categoriaRevista, setCategoriaRevista] = useState("Todas");
   const [indicePliego, setIndicePliego] = useState(0);
   const [animandoGiro, setAnimandoGiro] = useState<"adelante" | "atras" | null>(null);
   const [imagenesFallidas, setImagenesFallidas] = useState<Record<number, boolean>>({});
 
-  // Estado paso a paso de "Construye tu propio helado"
   const [pasoConstructor, setPasoConstructor] = useState<1 | 2 | 3>(1);
   const [baseSeleccionadaId, setBaseSeleccionadaId] = useState("vaso");
   const [saboresElegidos, setSaboresElegidos] = useState<string[]>([
@@ -204,12 +200,10 @@ export default function SitioPublicoPage() {
     cargarContenido();
   }, []);
 
-  // Promoción activa en el carrusel 1 a 1
   const promoSeguraIdx =
     promociones.length > 0 ? Math.min(indicePromo, promociones.length - 1) : 0;
   const promoActual = promociones[promoSeguraIdx] || null;
 
-  // Categorías y paginación tipo revista (2 productos por pliego en escritorio)
   const categoriasRevista = useMemo(() => {
     const unicas = Array.from(new Set(productos.map((p) => p.categoria)));
     return ["Todas", ...unicas];
@@ -241,7 +235,6 @@ export default function SitioPublicoPage() {
     }, 260);
   };
 
-  // Lógica de "Construye tu propio helado"
   const baseActual =
     BASES_HELADO.find((b) => b.id === baseSeleccionadaId) || BASES_HELADO[1];
 
@@ -351,7 +344,7 @@ export default function SitioPublicoPage() {
   ) => {
     if (!prod) {
       return (
-        <div className="bg-[#FAF6EE] rounded-2xl border border-[#D9C090]/70 p-8 flex flex-col items-center justify-center text-center min-h-[470px]">
+        <div className="bg-[#FAF6EE] rounded-2xl border border-[#D9C090]/70 p-6 sm:p-8 flex flex-col items-center justify-center text-center min-h-[470px] min-w-0 w-full">
           <img
             src="/rosinelda-logo.svg"
             alt="La Rosinelda"
@@ -370,7 +363,7 @@ export default function SitioPublicoPage() {
     const tieneImagenValida = Boolean(prod.imagen_url) && !imagenesFallidas[prod.id];
 
     return (
-      <article className="bg-[#FAF6EE] rounded-2xl border border-[#D9C090] overflow-hidden shadow-sm flex flex-col justify-between min-h-[470px]">
+      <article className="bg-[#FAF6EE] rounded-2xl border border-[#D9C090] overflow-hidden shadow-sm flex flex-col justify-between min-h-[470px] min-w-0 w-full">
         {/* Foto vertical arriba */}
         <div className="relative aspect-[3/4] w-full max-h-80 bg-gradient-to-br from-[#FBD356]/35 via-[#FAF6EE] to-[#7DCBE3]/30 overflow-hidden flex items-center justify-center">
           {tieneImagenValida ? (
@@ -395,35 +388,35 @@ export default function SitioPublicoPage() {
         </div>
 
         {/* Precio y descripción debajo de la foto en la misma página */}
-        <div className="p-5 flex-1 flex flex-col justify-between bg-[#FAF6EE]">
-          <div>
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <span className="px-2.5 py-0.5 rounded-full bg-[#FBD356] text-[#61340E] text-[10px] font-bold uppercase tracking-wide">
+        <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between bg-[#FAF6EE] min-w-0">
+          <div className="min-w-0">
+            <div className="flex items-center justify-between gap-2 mb-1.5 min-w-0">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#FBD356] text-[#61340E] text-[10px] font-bold uppercase tracking-wide truncate">
                 {prod.categoria === "Copas" ? "Copas Especiales" : prod.categoria}
               </span>
-              <span className="text-[11px] font-semibold text-[#875C38]">
+              <span className="text-[11px] font-semibold text-[#875C38] shrink-0">
                 Pág. {numeroPagina}
               </span>
             </div>
 
-            <div className="flex items-start justify-between gap-3">
-              <h3 className="font-marca text-xl text-[#61340E] leading-snug">
+            <div className="flex items-start justify-between gap-2 sm:gap-3 min-w-0">
+              <h3 className="font-marca text-lg sm:text-xl text-[#61340E] leading-snug min-w-0 break-words">
                 {prod.nombre}
               </h3>
-              <span className="px-3 py-1 rounded-xl bg-[#BB1F34] text-[#FFFFFF] font-marca text-lg shrink-0 shadow-xs">
+              <span className="px-2.5 sm:px-3 py-1 rounded-xl bg-[#BB1F34] text-[#FFFFFF] font-marca text-base sm:text-lg shrink-0 shadow-xs">
                 ${(prod.precio_centavos / 100).toFixed(2)}
               </span>
             </div>
 
-            <p className="text-xs text-[#875C38] leading-relaxed mt-2">
+            <p className="text-xs text-[#875C38] leading-relaxed mt-2 break-words">
               {prod.descripcion ||
                 "Preparación artesanal elaborada al momento con fruta 100 % natural y receta tradicional de La Rosinelda."}
             </p>
           </div>
 
-          <div className="pt-3 mt-3 border-t border-[#D9C090]/60 flex items-center justify-between text-[11px] text-[#875C38]">
+          <div className="pt-3 mt-3 border-t border-[#D9C090]/60 flex items-center justify-between gap-2 text-[11px] text-[#875C38]">
             <span>100 % Natural • Ibarra</span>
-            <span className="font-bold text-[#61340E]">La Rosinelda</span>
+            <span className="font-bold text-[#61340E] shrink-0">La Rosinelda</span>
           </div>
         </div>
       </article>
@@ -431,24 +424,24 @@ export default function SitioPublicoPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF6EE] text-[#61340E]">
+    <div className="min-h-screen w-full overflow-x-hidden flex flex-col bg-[#FAF6EE] text-[#61340E]">
       {/* MENÚ SUPERIOR PROLIJO Y LLAMATIVO */}
-      <header className="sticky top-0 z-40 bg-[#FFFFFF]/95 backdrop-blur-md border-b-2 border-[#D9C090] shadow-xs">
+      <header className="sticky top-0 z-40 w-full bg-[#FFFFFF]/95 backdrop-blur-md border-b-2 border-[#D9C090] shadow-xs">
         <div className="h-1 w-full bg-gradient-to-r from-[#BB1F34] via-[#FBD356] to-[#7DCBE3]" />
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-18 py-2.5 flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-3 group">
-            <div className="w-11 h-11 rounded-2xl bg-[#FAF6EE] border border-[#D9C090] p-1 flex items-center justify-center shadow-2xs group-hover:border-[#BB1F34] transition-colors">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-18 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
+          <Link href="/" className="flex items-center gap-2.5 sm:gap-3 group min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF6EE] border border-[#D9C090] p-1 flex items-center justify-center shrink-0 shadow-2xs group-hover:border-[#BB1F34] transition-colors">
               <img
                 src="/rosinelda-logo.svg"
                 alt="Logo La Rosinelda"
-                className="h-9 w-auto object-contain"
+                className="h-8 sm:h-9 w-auto object-contain"
               />
             </div>
-            <div className="flex flex-col justify-center">
-              <span className="font-marca text-xl text-[#61340E] leading-none">
+            <div className="flex flex-col justify-center min-w-0">
+              <span className="font-marca text-lg sm:text-xl text-[#61340E] leading-none truncate">
                 La Rosinelda
               </span>
-              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#BB1F34] leading-none mt-1">
+              <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider sm:tracking-[0.14em] text-[#BB1F34] leading-none mt-1 truncate">
                 Desde 1988 • Ibarra
               </span>
             </div>
@@ -491,7 +484,7 @@ export default function SitioPublicoPage() {
 
           <Link
             href="/login"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#61340E] hover:bg-[#BB1F34] text-xs font-bold text-[#FFFFFF] shadow-2xs transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-full bg-[#61340E] hover:bg-[#BB1F34] text-xs font-bold text-[#FFFFFF] shrink-0 shadow-2xs transition-colors"
           >
             <LogIn className="w-3.5 h-3.5 text-[#FBD356]" />
             <span>Personal</span>
@@ -501,7 +494,6 @@ export default function SitioPublicoPage() {
 
       {/* 1. VIDEO HORIZONTAL 100 % NÍTIDO Y SIN SONIDO + BLOQUE EDITORIAL DEBAJO */}
       <section className="w-full bg-[#FAF6EE]">
-        {/* Video panorámico completamente nítido sin texto encima */}
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6">
           <div className="relative w-full aspect-video max-h-[540px] rounded-3xl overflow-hidden border-2 border-[#D9C090] bg-[#61340E] shadow-lg">
             <video
@@ -516,16 +508,15 @@ export default function SitioPublicoPage() {
           </div>
         </div>
 
-        {/* Cuadros de texto y botones debajo del video */}
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-4">
-          <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-6 sm:p-9 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-            <div className="max-w-2xl space-y-3">
-              <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold uppercase tracking-wide">
-                <Sparkles className="w-3.5 h-3.5 text-[#BB1F34]" />
-                Heladería • Frutería • Cafetería
+          <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-5 sm:p-9 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="max-w-2xl space-y-3 min-w-0">
+              <span className="inline-flex items-center gap-2 px-3 sm:px-3.5 py-1 rounded-full bg-[#FBD356] text-[#61340E] text-[11px] sm:text-xs font-bold uppercase tracking-wide">
+                <Sparkles className="w-3.5 h-3.5 text-[#BB1F34] shrink-0" />
+                <span>Heladería • Frutería • Cafetería</span>
               </span>
 
-              <h1 className="font-marca text-3xl sm:text-4xl md:text-5xl leading-tight text-[#61340E]">
+              <h1 className="font-marca text-2xl sm:text-4xl md:text-5xl leading-tight text-[#61340E] break-words">
                 El sabor auténtico de Ibarra desde 1988
               </h1>
 
@@ -539,17 +530,17 @@ export default function SitioPublicoPage() {
             <div className="flex flex-col sm:flex-row lg:flex-col gap-3 shrink-0">
               <a
                 href="#menu-revista"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-[#BB1F34] hover:bg-[#61340E] text-[#FFFFFF] font-bold text-sm shadow-sm transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3.5 rounded-2xl bg-[#BB1F34] hover:bg-[#61340E] text-[#FFFFFF] font-bold text-sm shadow-sm transition-colors"
               >
-                <BookOpen className="w-4 h-4" />
+                <BookOpen className="w-4 h-4 shrink-0" />
                 Explorar Menú Revista
               </a>
 
               <a
                 href="#construye-helado"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-[#FAF6EE] hover:bg-[#FBD356] border-2 border-[#D9C090] text-[#61340E] font-bold text-sm transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3.5 rounded-2xl bg-[#FAF6EE] hover:bg-[#FBD356] border-2 border-[#D9C090] text-[#61340E] font-bold text-sm transition-colors"
               >
-                <IceCream className="w-4 h-4 text-[#BB1F34]" />
+                <IceCream className="w-4 h-4 text-[#BB1F34] shrink-0" />
                 Construye tu Propio Helado
               </a>
             </div>
@@ -559,7 +550,7 @@ export default function SitioPublicoPage() {
 
       {/* 2. PROMOCIONES ACTIVAS (INTERACTIVO UNA POR UNA CON FLECHAS) */}
       {promociones.length > 0 && promoActual && (
-        <section id="promociones" className="max-w-6xl mx-auto px-4 sm:px-6 pt-12">
+        <section id="promociones" className="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-12">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
             <div>
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#BB1F34]/10 text-[#BB1F34] text-xs font-bold uppercase">
@@ -574,8 +565,9 @@ export default function SitioPublicoPage() {
             </span>
           </div>
 
-          <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-6 sm:p-8 shadow-sm">
-            <div className="flex items-center justify-between gap-4">
+          <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-4 sm:p-8 shadow-sm min-w-0">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 min-w-0">
+              {/* Flecha izquierda solo en escritorio/tablet (sm+) */}
               <button
                 type="button"
                 onClick={() =>
@@ -584,33 +576,34 @@ export default function SitioPublicoPage() {
                   )
                 }
                 aria-label="Promoción anterior"
-                className="w-11 h-11 rounded-2xl bg-[#FAF6EE] hover:bg-[#FBD356] border border-[#D9C090] flex items-center justify-center text-[#61340E] shrink-0 transition-colors cursor-pointer"
+                className="hidden sm:flex w-11 h-11 rounded-2xl bg-[#FAF6EE] hover:bg-[#FBD356] border border-[#D9C090] items-center justify-center text-[#61340E] shrink-0 transition-colors cursor-pointer"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
 
-              <div className="flex-1 max-w-2xl mx-auto text-center space-y-3 py-2">
-                <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold">
-                  <Sparkles className="w-3.5 h-3.5 text-[#BB1F34]" />
-                  {promoActual.etiqueta}
+              <div className="w-full flex-1 max-w-2xl mx-auto text-center space-y-3 py-2 min-w-0">
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold max-w-full">
+                  <Sparkles className="w-3.5 h-3.5 text-[#BB1F34] shrink-0" />
+                  <span className="truncate">{promoActual.etiqueta}</span>
                 </span>
 
-                <h3 className="font-marca text-2xl sm:text-3xl text-[#61340E] leading-snug">
+                <h3 className="font-marca text-xl sm:text-3xl text-[#61340E] leading-snug break-words">
                   {promoActual.titulo}
                 </h3>
 
-                <p className="text-sm text-[#875C38] leading-relaxed">
+                <p className="text-xs sm:text-sm text-[#875C38] leading-relaxed break-words">
                   {promoActual.descripcion}
                 </p>
 
                 {promoActual.vigencia && (
-                  <div className="pt-1 inline-flex items-center gap-1.5 text-xs font-bold text-[#BB1F34]">
+                  <div className="pt-1 flex flex-wrap items-center justify-center gap-1.5 text-xs font-bold text-[#BB1F34]">
                     <Calendar className="w-4 h-4 shrink-0" />
-                    <span>{promoActual.vigencia}</span>
+                    <span className="break-words">{promoActual.vigencia}</span>
                   </div>
                 )}
               </div>
 
+              {/* Flecha derecha solo en escritorio/tablet (sm+) */}
               <button
                 type="button"
                 onClick={() =>
@@ -619,27 +612,56 @@ export default function SitioPublicoPage() {
                   )
                 }
                 aria-label="Siguiente promoción"
-                className="w-11 h-11 rounded-2xl bg-[#61340E] hover:bg-[#BB1F34] text-[#FFFFFF] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                className="hidden sm:flex w-11 h-11 rounded-2xl bg-[#61340E] hover:bg-[#BB1F34] text-[#FFFFFF] items-center justify-center shrink-0 transition-colors cursor-pointer"
               >
                 <ChevronRight className="w-5 h-5" />
               </button>
             </div>
 
+            {/* Controles inferiores: en móvil incluye flechas + puntos; en escritorio solo puntos */}
             {promociones.length > 1 && (
-              <div className="flex items-center justify-center gap-2 mt-5 pt-4 border-t border-[#D9C090]/60">
-                {promociones.map((p, idx) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setIndicePromo(idx)}
-                    aria-label={`Ver promoción ${idx + 1}`}
-                    className={`h-2.5 rounded-full transition-all cursor-pointer ${
-                      idx === promoSeguraIdx
-                        ? "w-8 bg-[#BB1F34]"
-                        : "w-2.5 bg-[#D9C090] hover:bg-[#875C38]"
-                    }`}
-                  />
-                ))}
+              <div className="flex items-center justify-between sm:justify-center gap-3 mt-5 pt-4 border-t border-[#D9C090]/60">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setIndicePromo((prev) =>
+                      prev <= 0 ? promociones.length - 1 : prev - 1
+                    )
+                  }
+                  aria-label="Promoción anterior"
+                  className="flex sm:hidden w-9 h-9 rounded-xl bg-[#FAF6EE] hover:bg-[#FBD356] border border-[#D9C090] items-center justify-center text-[#61340E] shrink-0 cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+
+                <div className="flex items-center justify-center gap-2">
+                  {promociones.map((p, idx) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setIndicePromo(idx)}
+                      aria-label={`Ver promoción ${idx + 1}`}
+                      className={`h-2.5 rounded-full transition-all cursor-pointer ${
+                        idx === promoSeguraIdx
+                          ? "w-8 bg-[#BB1F34]"
+                          : "w-2.5 bg-[#D9C090] hover:bg-[#875C38]"
+                      }`}
+                    />
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setIndicePromo((prev) =>
+                      prev >= promociones.length - 1 ? 0 : prev + 1
+                    )
+                  }
+                  aria-label="Siguiente promoción"
+                  className="flex sm:hidden w-9 h-9 rounded-xl bg-[#61340E] hover:bg-[#BB1F34] text-[#FFFFFF] items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
               </div>
             )}
           </div>
@@ -647,7 +669,7 @@ export default function SitioPublicoPage() {
       )}
 
       {/* 3. MENÚ TIPO REVISTA INTERACTIVO (ANIMACIÓN PAGE-FLIP) */}
-      <section id="menu-revista" className="max-w-6xl mx-auto px-4 sm:px-6 pt-16">
+      <section id="menu-revista" className="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-16">
         <div className="text-center max-w-2xl mx-auto space-y-2 mb-8">
           <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold uppercase">
             <BookOpen className="w-3.5 h-3.5 text-[#BB1F34]" /> Carta Interactiva
@@ -670,7 +692,7 @@ export default function SitioPublicoPage() {
                 setCategoriaRevista(cat);
                 setIndicePliego(0);
               }}
-              className={`px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${
+              className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${
                 categoriaRevista === cat
                   ? "bg-[#BB1F34] text-[#FFFFFF] shadow-xs"
                   : "bg-[#FFFFFF] border border-[#D9C090] text-[#61340E] hover:bg-[#FBD356]/60"
@@ -682,7 +704,7 @@ export default function SitioPublicoPage() {
         </div>
 
         {/* Contenedor Libro / Revista */}
-        <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-4 sm:p-7 shadow-md">
+        <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-3.5 sm:p-7 shadow-md min-w-0">
           {cargando ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="h-[470px] rounded-2xl bg-[#FAF6EE] animate-pulse" />
@@ -693,9 +715,9 @@ export default function SitioPublicoPage() {
               No hay productos disponibles en esta categoría por el momento.
             </p>
           ) : (
-            <div className="relative" style={{ perspective: "1800px" }}>
+            <div className="relative min-w-0" style={{ perspective: "1800px" }}>
               <div
-                className={`grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6 transition-all duration-300 ease-out origin-center ${
+                className={`grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6 transition-all duration-300 ease-out origin-center min-w-0 ${
                   animandoGiro === "adelante"
                     ? "opacity-40 scale-[0.98] -rotate-y-6"
                     : animandoGiro === "atras"
@@ -703,26 +725,28 @@ export default function SitioPublicoPage() {
                       : "opacity-100 scale-100"
                 }`}
               >
-                {renderPaginaProductoRevista(productoIzquierda, pliegoActual * 2 + 1)}
+                <div className="min-w-0">
+                  {renderPaginaProductoRevista(productoIzquierda, pliegoActual * 2 + 1)}
+                </div>
 
-                <div className={productoDerecha ? "block" : "hidden md:block"}>
+                <div className={productoDerecha ? "block min-w-0" : "hidden md:block min-w-0"}>
                   {renderPaginaProductoRevista(productoDerecha, pliegoActual * 2 + 2)}
                 </div>
               </div>
 
               {/* Controles de navegación de página */}
-              <div className="mt-6 pt-4 border-t border-[#D9C090]/70 flex items-center justify-between gap-4">
+              <div className="mt-6 pt-4 border-t border-[#D9C090]/70 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4">
                 <button
                   type="button"
                   disabled={pliegoActual <= 0 || Boolean(animandoGiro)}
                   onClick={() => cambiarPliego("atras")}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#FAF6EE] hover:bg-[#FBD356] border border-[#D9C090] text-xs font-bold text-[#61340E] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 rounded-2xl bg-[#FAF6EE] hover:bg-[#FBD356] border border-[#D9C090] text-xs font-bold text-[#61340E] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  <ChevronLeft className="w-4 h-4" />
-                  Página Anterior
+                  <ChevronLeft className="w-4 h-4 shrink-0" />
+                  <span>Página Anterior</span>
                 </button>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center justify-center gap-1.5 order-3 sm:order-none w-full sm:w-auto pt-1 sm:pt-0">
                   {Array.from({ length: totalPliegos }).map((_, idx) => (
                     <button
                       key={idx}
@@ -742,10 +766,10 @@ export default function SitioPublicoPage() {
                   type="button"
                   disabled={pliegoActual >= totalPliegos - 1 || Boolean(animandoGiro)}
                   onClick={() => cambiarPliego("adelante")}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#61340E] hover:bg-[#BB1F34] text-xs font-bold text-[#FFFFFF] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 rounded-2xl bg-[#61340E] hover:bg-[#BB1F34] text-xs font-bold text-[#FFFFFF] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  Siguiente Página
-                  <ChevronRight className="w-4 h-4" />
+                  <span>Siguiente Página</span>
+                  <ChevronRight className="w-4 h-4 shrink-0" />
                 </button>
               </div>
             </div>
@@ -754,13 +778,13 @@ export default function SitioPublicoPage() {
       </section>
 
       {/* 4. CONSTRUYE TU PROPIO HELADO (SECCIÓN POR SECCIÓN CON FLECHAS) */}
-      <section id="construye-helado" className="max-w-6xl mx-auto px-4 sm:px-6 pt-16">
-        <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-6 sm:p-8 shadow-sm">
+      <section id="construye-helado" className="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-16">
+        <div className="bg-[#FFFFFF] border-2 border-[#D9C090] rounded-3xl p-4 sm:p-8 shadow-sm min-w-0">
           <div className="max-w-2xl mb-7">
             <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#7DCBE3]/35 text-[#61340E] text-xs font-bold uppercase">
               <IceCream className="w-3.5 h-3.5 text-[#BB1F34]" /> Experiencia Interactiva
             </span>
-            <h2 className="font-marca text-3xl text-[#61340E] mt-1">
+            <h2 className="font-marca text-2xl sm:text-3xl text-[#61340E] mt-1">
               Construye tu Propio Helado
             </h2>
             <p className="text-sm text-[#875C38] mt-1">
@@ -769,11 +793,11 @@ export default function SitioPublicoPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
             {/* Columna Izquierda: Paso activo con flechas */}
-            <div className="lg:col-span-7 bg-[#FAF6EE]/60 border border-[#D9C090] rounded-3xl p-5 sm:p-6 space-y-6">
+            <div className="lg:col-span-7 bg-[#FAF6EE]/60 border border-[#D9C090] rounded-3xl p-4 sm:p-6 space-y-6 min-w-0">
               {/* Indicador de pasos */}
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                 {(
                   [
                     { num: 1, titulo: "1. Envase" },
@@ -794,7 +818,7 @@ export default function SitioPublicoPage() {
                       setErrorConstructor("");
                       setPasoConstructor(st.num);
                     }}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold text-center border transition-colors cursor-pointer ${
+                    className={`py-2 px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold text-center border transition-colors cursor-pointer truncate ${
                       pasoConstructor === st.num
                         ? "bg-[#BB1F34] text-[#FFFFFF] border-[#BB1F34]"
                         : pasoConstructor > st.num
@@ -810,7 +834,7 @@ export default function SitioPublicoPage() {
               {/* PASO 1: BASE O ENVASE */}
               {pasoConstructor === 1 && (
                 <div className="space-y-3">
-                  <h3 className="font-marca text-xl text-[#61340E]">
+                  <h3 className="font-marca text-lg sm:text-xl text-[#61340E]">
                     Paso 1: Elige tu Base o Envase
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -821,17 +845,17 @@ export default function SitioPublicoPage() {
                           key={base.id}
                           type="button"
                           onClick={() => seleccionarBase(base.id)}
-                          className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                          className={`p-3.5 sm:p-4 rounded-2xl border-2 text-left transition-all cursor-pointer min-w-0 ${
                             seleccionada
                               ? "bg-[#FBD356]/35 border-[#BB1F34] shadow-2xs"
                               : "bg-[#FFFFFF] border-[#D9C090] hover:border-[#61340E]"
                           }`}
                         >
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-sm text-[#61340E]">
+                          <div className="flex items-center justify-between gap-2 min-w-0">
+                            <span className="font-bold text-sm text-[#61340E] min-w-0 break-words">
                               {base.nombre}
                             </span>
-                            <span className="font-marca text-base text-[#BB1F34]">
+                            <span className="font-marca text-base text-[#BB1F34] shrink-0">
                               ${(base.precioCentavos / 100).toFixed(2)}
                             </span>
                           </div>
@@ -846,17 +870,17 @@ export default function SitioPublicoPage() {
               {/* PASO 2: SABORES DE PAILA */}
               {pasoConstructor === 2 && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-marca text-xl text-[#61340E]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-marca text-lg sm:text-xl text-[#61340E]">
                       Paso 2: Elige tus Sabores de Paila
                     </h3>
-                    <span className="px-3 py-1 rounded-full bg-[#FBD356] text-xs font-bold text-[#61340E]">
+                    <span className="px-3 py-1 rounded-full bg-[#FBD356] text-xs font-bold text-[#61340E] shrink-0">
                       {saboresElegidos.length} de {baseActual.bolitas}{" "}
                       {baseActual.bolitas === 1 ? "bolita" : "bolitas"}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
                     {SABORES_PAILA.map((sabor) => {
                       const elegido = saboresElegidos.includes(sabor.nombre);
                       return (
@@ -864,7 +888,7 @@ export default function SitioPublicoPage() {
                           key={sabor.id}
                           type="button"
                           onClick={() => toggleSabor(sabor.nombre)}
-                          className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                          className={`p-2.5 sm:p-3 rounded-2xl border-2 text-left transition-all cursor-pointer min-w-0 ${
                             elegido
                               ? "bg-[#61340E] text-[#FFFFFF] border-[#61340E] shadow-xs"
                               : "bg-[#FFFFFF] text-[#61340E] border-[#D9C090] hover:border-[#BB1F34]"
@@ -872,14 +896,16 @@ export default function SitioPublicoPage() {
                         >
                           <div className="flex items-center justify-between mb-1.5">
                             <span
-                              className="w-4 h-4 rounded-full border border-[#FFFFFF]/60"
+                              className="w-4 h-4 rounded-full border border-[#FFFFFF]/60 shrink-0"
                               style={{ backgroundColor: sabor.color }}
                             />
-                            {elegido && <Check className="w-4 h-4 text-[#FBD356]" />}
+                            {elegido && <Check className="w-4 h-4 text-[#FBD356] shrink-0" />}
                           </div>
-                          <p className="font-bold text-xs leading-snug">{sabor.nombre}</p>
+                          <p className="font-bold text-xs leading-snug break-words">
+                            {sabor.nombre}
+                          </p>
                           <p
-                            className={`text-[10px] mt-0.5 ${
+                            className={`text-[10px] mt-0.5 break-words ${
                               elegido ? "text-[#FAF6EE]/80" : "text-[#875C38]"
                             }`}
                           >
@@ -895,7 +921,7 @@ export default function SitioPublicoPage() {
               {/* PASO 3: TOPPINGS Y FRUTA */}
               {pasoConstructor === 3 && (
                 <div className="space-y-3">
-                  <h3 className="font-marca text-xl text-[#61340E]">
+                  <h3 className="font-marca text-lg sm:text-xl text-[#61340E]">
                     Paso 3: Agrega Toppings y Fruta (Opcional)
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -906,14 +932,14 @@ export default function SitioPublicoPage() {
                           key={top.id}
                           type="button"
                           onClick={() => toggleTopping(top.nombre)}
-                          className={`px-3.5 py-3 rounded-2xl border-2 flex items-center justify-between text-xs font-bold transition-all cursor-pointer ${
+                          className={`px-3.5 py-3 rounded-2xl border-2 flex items-center justify-between gap-2 text-xs font-bold transition-all cursor-pointer min-w-0 ${
                             elegido
                               ? "bg-[#7DCBE3]/35 border-[#61340E] text-[#61340E]"
                               : "bg-[#FFFFFF] border-[#D9C090] text-[#61340E] hover:border-[#BB1F34]"
                           }`}
                         >
-                          <span>{top.nombre}</span>
-                          <span className="text-[#BB1F34]">
+                          <span className="text-left min-w-0 break-words">{top.nombre}</span>
+                          <span className="text-[#BB1F34] shrink-0">
                             +${(top.precioCentavos / 100).toFixed(2)}
                           </span>
                         </button>
@@ -924,15 +950,15 @@ export default function SitioPublicoPage() {
               )}
 
               {/* Flechas de navegación entre pasos */}
-              <div className="pt-4 border-t border-[#D9C090] flex items-center justify-between gap-3">
+              <div className="pt-4 border-t border-[#D9C090] flex items-center justify-between gap-2 sm:gap-3">
                 <button
                   type="button"
                   disabled={pasoConstructor === 1}
                   onClick={retrocederPasoConstructor}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-[#FFFFFF] hover:bg-[#FBD356] border border-[#D9C090] text-xs font-bold text-[#61340E] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 sm:gap-1.5 px-3 sm:px-4 py-2.5 rounded-2xl bg-[#FFFFFF] hover:bg-[#FBD356] border border-[#D9C090] text-xs font-bold text-[#61340E] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  <ChevronLeft className="w-4 h-4" />
-                  Anterior
+                  <ChevronLeft className="w-4 h-4 shrink-0" />
+                  <span>Anterior</span>
                 </button>
 
                 <span className="text-xs font-bold text-[#875C38]">
@@ -943,27 +969,29 @@ export default function SitioPublicoPage() {
                   type="button"
                   disabled={pasoConstructor === 3}
                   onClick={avanzarPasoConstructor}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-[#61340E] hover:bg-[#BB1F34] text-xs font-bold text-[#FFFFFF] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 sm:gap-1.5 px-3 sm:px-4 py-2.5 rounded-2xl bg-[#61340E] hover:bg-[#BB1F34] text-xs font-bold text-[#FFFFFF] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  Siguiente
-                  <ChevronRight className="w-4 h-4" />
+                  <span>Siguiente</span>
+                  <ChevronRight className="w-4 h-4 shrink-0" />
                 </button>
               </div>
             </div>
 
             {/* Columna Derecha: Resumen y Ticket Digital */}
-            <div className="lg:col-span-5 bg-[#FAF6EE] border-2 border-[#D9C090] rounded-3xl p-6 space-y-5">
-              <div className="flex items-center justify-between border-b border-[#D9C090] pb-3">
+            <div className="lg:col-span-5 bg-[#FAF6EE] border-2 border-[#D9C090] rounded-3xl p-4 sm:p-6 space-y-5 min-w-0">
+              <div className="flex items-center justify-between gap-2 border-b border-[#D9C090] pb-3">
                 <h3 className="font-marca text-xl text-[#61340E]">Tu Creación</h3>
-                <span className="font-marca text-2xl text-[#BB1F34]">
+                <span className="font-marca text-2xl text-[#BB1F34] shrink-0">
                   ${(totalHeladoCentavos / 100).toFixed(2)}
                 </span>
               </div>
 
               <div className="space-y-2.5 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-[#875C38]">Base seleccionada:</span>
-                  <span className="font-bold text-[#61340E]">{baseActual.nombre}</span>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-[#875C38] shrink-0">Base seleccionada:</span>
+                  <span className="font-bold text-[#61340E] text-right break-words">
+                    {baseActual.nombre}
+                  </span>
                 </div>
 
                 <div>
@@ -1030,14 +1058,14 @@ export default function SitioPublicoPage() {
                   disabled={generandoTicket}
                   className="w-full py-3.5 rounded-2xl bg-[#BB1F34] hover:bg-[#61340E] text-[#FFFFFF] font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  <Ticket className="w-4 h-4" />
+                  <Ticket className="w-4 h-4 shrink-0" />
                   {generandoTicket ? "Generando Ticket..." : "Generar Ticket para Caja"}
                 </button>
               </form>
 
               {ticketGenerado && (
-                <div className="p-5 rounded-2xl bg-[#FFFFFF] border-2 border-dashed border-[#BB1F34] space-y-3 shadow-xs">
-                  <div className="flex items-center justify-between">
+                <div className="p-4 sm:p-5 rounded-2xl bg-[#FFFFFF] border-2 border-dashed border-[#BB1F34] space-y-3 shadow-xs min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-bold uppercase text-[#875C38]">
                       Ticket Listo para Caja
                     </span>
@@ -1046,12 +1074,12 @@ export default function SitioPublicoPage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between bg-[#FAF6EE] px-4 py-3 rounded-xl border border-[#D9C090]">
-                    <div>
+                  <div className="flex items-center justify-between gap-2 bg-[#FAF6EE] px-3 sm:px-4 py-3 rounded-xl border border-[#D9C090] min-w-0">
+                    <div className="min-w-0">
                       <span className="text-[10px] uppercase font-bold text-[#875C38] block">
                         Código de Pedido
                       </span>
-                      <span className="font-marca text-2xl text-[#BB1F34] tracking-wider">
+                      <span className="font-marca text-xl sm:text-2xl text-[#BB1F34] tracking-wider break-all">
                         {ticketGenerado.codigo}
                       </span>
                     </div>
@@ -1059,7 +1087,7 @@ export default function SitioPublicoPage() {
                     <button
                       type="button"
                       onClick={copiarCodigoTicket}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#FBD356] text-[#61340E] text-xs font-bold cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#FBD356] text-[#61340E] text-xs font-bold shrink-0 cursor-pointer"
                     >
                       {codigoCopiado ? (
                         <>
@@ -1073,7 +1101,7 @@ export default function SitioPublicoPage() {
                     </button>
                   </div>
 
-                  <p className="text-xs text-[#61340E] leading-relaxed">
+                  <p className="text-xs text-[#61340E] leading-relaxed break-words">
                     Muestra este código <strong>{ticketGenerado.codigo}</strong> al cajero en{" "}
                     <strong>La Rosinelda</strong> para facturar tu helado por{" "}
                     <strong>${(ticketGenerado.total_centavos / 100).toFixed(2)}</strong> (+ IVA).
@@ -1086,14 +1114,14 @@ export default function SitioPublicoPage() {
       </section>
 
       {/* 5. SOBRE NOSOTROS (BREVE HISTORIA) */}
-      <section id="sobre-nosotros" className="max-w-6xl mx-auto px-4 sm:px-6 pt-16 pb-16">
-        <div className="bg-[#61340E] text-[#FFFFFF] rounded-3xl p-7 sm:p-10 shadow-md grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          <div className="lg:col-span-7 space-y-4">
+      <section id="sobre-nosotros" className="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-16 pb-16">
+        <div className="bg-[#61340E] text-[#FFFFFF] rounded-3xl p-5 sm:p-10 shadow-md grid grid-cols-1 lg:grid-cols-12 gap-8 items-center min-w-0">
+          <div className="lg:col-span-7 space-y-4 min-w-0">
             <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#FBD356] text-[#61340E] text-xs font-bold uppercase">
               <Heart className="w-3.5 h-3.5 text-[#BB1F34]" /> Sobre Nosotros
             </span>
 
-            <h2 className="font-marca text-3xl sm:text-4xl text-[#FFFFFF]">
+            <h2 className="font-marca text-2xl sm:text-4xl text-[#FFFFFF] break-words">
               Una tradición ibarreña que endulza generaciones
             </h2>
 
@@ -1106,12 +1134,12 @@ export default function SitioPublicoPage() {
             </p>
           </div>
 
-          <div className="lg:col-span-5 grid grid-cols-1 gap-3.5">
-            <div className="p-4 rounded-2xl bg-[#FFFFFF]/10 border border-[#D9C090]/30 flex items-start gap-3">
+          <div className="lg:col-span-5 grid grid-cols-1 gap-3.5 min-w-0">
+            <div className="p-4 rounded-2xl bg-[#FFFFFF]/10 border border-[#D9C090]/30 flex items-start gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-[#FBD356] text-[#61340E] flex items-center justify-center shrink-0">
                 <Award className="w-5 h-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h3 className="font-marca text-base text-[#FBD356]">
                   Desde 1988 en Ibarra
                 </h3>
@@ -1121,11 +1149,11 @@ export default function SitioPublicoPage() {
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#FFFFFF]/10 border border-[#D9C090]/30 flex items-start gap-3">
+            <div className="p-4 rounded-2xl bg-[#FFFFFF]/10 border border-[#D9C090]/30 flex items-start gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-[#7DCBE3] text-[#61340E] flex items-center justify-center shrink-0">
                 <Leaf className="w-5 h-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h3 className="font-marca text-base text-[#7DCBE3]">
                   100 % Fruta Natural
                 </h3>
@@ -1135,11 +1163,11 @@ export default function SitioPublicoPage() {
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#FFFFFF]/10 border border-[#D9C090]/30 flex items-start gap-3">
+            <div className="p-4 rounded-2xl bg-[#FFFFFF]/10 border border-[#D9C090]/30 flex items-start gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-[#BB1F34] text-[#FFFFFF] flex items-center justify-center shrink-0">
                 <IceCream className="w-5 h-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h3 className="font-marca text-base text-[#FFFFFF]">
                   Receta Artesanal de Paila
                 </h3>
@@ -1155,18 +1183,18 @@ export default function SitioPublicoPage() {
       {/* 6. PIE DE PÁGINA (HORARIO 09:00-19:00, GOOGLE MAPS Y REDES SOCIALES) */}
       <footer
         id="como-llegar"
-        className="mt-auto bg-[#FFFFFF] border-t-2 border-[#D9C090] text-[#61340E]"
+        className="mt-auto w-full bg-[#FFFFFF] border-t-2 border-[#D9C090] text-[#61340E]"
       >
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-3 gap-8">
           {/* Columna 1: Marca */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-3">
+          <div className="space-y-3 min-w-0">
+            <div className="flex items-center gap-3 min-w-0">
               <img
                 src="/rosinelda-logo.svg"
                 alt="La Rosinelda"
-                className="h-11 w-auto object-contain"
+                className="h-11 w-auto object-contain shrink-0"
               />
-              <div>
+              <div className="min-w-0">
                 <span className="font-marca text-xl text-[#61340E] block leading-none">
                   La Rosinelda
                 </span>
@@ -1181,9 +1209,9 @@ export default function SitioPublicoPage() {
           </div>
 
           {/* Columna 2: Horario y Cómo Llegar */}
-          <div className="space-y-3">
+          <div className="space-y-3 min-w-0">
             <h3 className="font-marca text-lg text-[#61340E] flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[#BB1F34]" />
+              <Clock className="w-4 h-4 text-[#BB1F34] shrink-0" />
               Horario y Ubicación
             </h3>
 
@@ -1193,18 +1221,18 @@ export default function SitioPublicoPage() {
 
             {estadoHorario && (
               <span
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold max-w-full ${
                   estadoHorario.abierto
                     ? "bg-[#7DCBE3]/35 text-[#61340E]"
                     : "bg-[#BB1F34]/10 text-[#BB1F34]"
                 }`}
               >
                 <span
-                  className={`w-2 h-2 rounded-full ${
+                  className={`w-2 h-2 rounded-full shrink-0 ${
                     estadoHorario.abierto ? "bg-[#61340E]" : "bg-[#BB1F34]"
                   }`}
                 />
-                {estadoHorario.texto}
+                <span className="truncate">{estadoHorario.texto}</span>
               </span>
             )}
 
@@ -1215,15 +1243,15 @@ export default function SitioPublicoPage() {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#BB1F34] hover:bg-[#61340E] text-[#FFFFFF] text-xs font-bold transition-colors shadow-xs"
               >
-                <MapPin className="w-4 h-4" />
-                Cómo llegar en Google Maps
-                <ExternalLink className="w-3.5 h-3.5" />
+                <MapPin className="w-4 h-4 shrink-0" />
+                <span>Cómo llegar en Google Maps</span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
               </a>
             </div>
           </div>
 
           {/* Columna 3: Redes Sociales */}
-          <div className="space-y-3">
+          <div className="space-y-3 min-w-0">
             <h3 className="font-marca text-lg text-[#61340E]">Síguenos en Redes</h3>
             <p className="text-xs text-[#875C38]">
               Conoce nuestros sabores del día y comparte tu experiencia en Ibarra.
@@ -1236,12 +1264,12 @@ export default function SitioPublicoPage() {
                   href={red.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-3.5 py-2.5 rounded-xl bg-[#FAF6EE] hover:bg-[#FBD356]/60 border border-[#D9C090] flex items-center justify-between text-xs font-bold text-[#61340E] transition-colors"
+                  className="px-3.5 py-2.5 rounded-xl bg-[#FAF6EE] hover:bg-[#FBD356]/60 border border-[#D9C090] flex items-center justify-between gap-2 text-xs font-bold text-[#61340E] transition-colors min-w-0"
                 >
-                  <span>{red.nombre}</span>
-                  <span className="text-[#875C38] font-normal flex items-center gap-1">
-                    {red.usuario}
-                    <ExternalLink className="w-3 h-3 text-[#BB1F34]" />
+                  <span className="shrink-0">{red.nombre}</span>
+                  <span className="text-[#875C38] font-normal flex items-center gap-1 min-w-0">
+                    <span className="truncate">{red.usuario}</span>
+                    <ExternalLink className="w-3 h-3 text-[#BB1F34] shrink-0" />
                   </span>
                 </a>
               ))}
